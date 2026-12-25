@@ -26,7 +26,10 @@ data class ChatUiState(
     val replyingTo: Message? = null,
     val editingMessage: Message? = null,
     val bookmarkedIds: Set<String> = emptySet(),
-    val selectedMessage: Message? = null
+    val selectedMessage: Message? = null,
+    // Phase 2 — Step 2: SplitThread
+    val threadParent: Message? = null,
+    val expandedThreadIds: Set<String> = emptySet()
 )
 
 class ChatViewModel(
@@ -112,15 +115,33 @@ class ChatViewModel(
     }
 
     fun startReply(msg: Message) = _uiState.update {
-        it.copy(replyingTo = msg, editingMessage = null)
+        it.copy(replyingTo = msg, editingMessage = null, threadParent = null)
     }
 
     fun startEdit(msg: Message) = _uiState.update {
-        it.copy(editingMessage = msg, replyingTo = null, inputText = msg.text)
+        it.copy(editingMessage = msg, replyingTo = null, threadParent = null, inputText = msg.text)
+    }
+
+    fun startThreadReply(rootMessage: Message) = _uiState.update {
+        it.copy(
+            threadParent = rootMessage,
+            replyingTo = null,
+            editingMessage = null,
+            expandedThreadIds = it.expandedThreadIds + rootMessage.id
+        )
+    }
+
+    fun toggleThreadExpanded(rootMessageId: String) = _uiState.update { state ->
+        val next = if (state.expandedThreadIds.contains(rootMessageId)) {
+            state.expandedThreadIds - rootMessageId
+        } else {
+            state.expandedThreadIds + rootMessageId
+        }
+        state.copy(expandedThreadIds = next)
     }
 
     fun cancelComposerContext() = _uiState.update {
-        it.copy(replyingTo = null, editingMessage = null, inputText = "")
+        it.copy(replyingTo = null, editingMessage = null, threadParent = null, inputText = "")
     }
 
     fun toggleReaction(msg: Message, emoji: String) {
@@ -153,6 +174,7 @@ class ChatViewModel(
 
         val editing = _uiState.value.editingMessage
         val replying = _uiState.value.replyingTo
+        val threadRoot = _uiState.value.threadParent
 
         viewModelScope.launch {
             _uiState.update {
@@ -160,7 +182,13 @@ class ChatViewModel(
                     isSending = true,
                     inputText = "",
                     editingMessage = null,
-                    replyingTo = null
+                    replyingTo = null,
+                    threadParent = null,
+                    expandedThreadIds = if (threadRoot != null) {
+                        it.expandedThreadIds + threadRoot.id
+                    } else {
+                        it.expandedThreadIds
+                    }
                 )
             }
             // Immediately clear the ephemeral live draft
@@ -170,7 +198,14 @@ class ChatViewModel(
                 val isLast = _uiState.value.messages.lastOrNull()?.id == editing.id
                 chatRepo.editMessage(chatId, editing.id, text, isLast)
             } else {
-                chatRepo.sendMessage(chatId, sender, peerUid, text, replyTo = replying)
+                chatRepo.sendMessage(
+                    chatId = chatId,
+                    sender = sender,
+                    peerUid = peerUid,
+                    text = text,
+                    replyTo = replying,
+                    parentThreadId = threadRoot?.id
+                )
             }
 
             _uiState.update { it.copy(isSending = false) }
