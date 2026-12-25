@@ -21,7 +21,12 @@ data class ChatUiState(
     val isLiveModeEnabled: Boolean = false,
     val isPeerOnline: Boolean = false,
     val peerLiveDraft: LiveDraft = LiveDraft(),
-    val isSending: Boolean = false
+    val isSending: Boolean = false,
+    // Phase 2 — Step 1: Message Interactions & Control
+    val replyingTo: Message? = null,
+    val editingMessage: Message? = null,
+    val bookmarkedIds: Set<String> = emptySet(),
+    val selectedMessage: Message? = null
 )
 
 class ChatViewModel(
@@ -43,6 +48,11 @@ class ChatViewModel(
                 val user = chatRepo.getUser(currentUid)
                 _uiState.update { it.copy(currentUser = user) }
                 chatRepo.clearUnread(chatId, currentUid)
+            }
+            viewModelScope.launch {
+                chatRepo.observeBookmarkedIds(currentUid, chatId).collect { ids ->
+                    _uiState.update { it.copy(bookmarkedIds = ids) }
+                }
             }
         }
         viewModelScope.launch {
@@ -93,16 +103,76 @@ class ChatViewModel(
         }
     }
 
+    fun selectMessage(msg: Message) = _uiState.update {
+        it.copy(selectedMessage = msg)
+    }
+
+    fun dismissSheet() = _uiState.update {
+        it.copy(selectedMessage = null)
+    }
+
+    fun startReply(msg: Message) = _uiState.update {
+        it.copy(replyingTo = msg, editingMessage = null)
+    }
+
+    fun startEdit(msg: Message) = _uiState.update {
+        it.copy(editingMessage = msg, replyingTo = null, inputText = msg.text)
+    }
+
+    fun cancelComposerContext() = _uiState.update {
+        it.copy(replyingTo = null, editingMessage = null, inputText = "")
+    }
+
+    fun toggleReaction(msg: Message, emoji: String) {
+        if (currentUid.isBlank()) return
+        val active = msg.reactions[emoji]?.contains(currentUid) == true
+        viewModelScope.launch {
+            chatRepo.toggleReaction(chatId, msg.id, emoji, currentUid, active)
+        }
+    }
+
+    fun toggleBookmark(msg: Message) {
+        if (currentUid.isBlank()) return
+        val saved = _uiState.value.bookmarkedIds.contains(msg.id)
+        viewModelScope.launch {
+            chatRepo.toggleBookmark(currentUid, chatId, msg, saved)
+        }
+    }
+
+    fun deleteForBoth(msg: Message) {
+        val isLast = _uiState.value.messages.lastOrNull()?.id == msg.id
+        viewModelScope.launch {
+            chatRepo.deleteMessageForBoth(chatId, msg.id, isLast)
+        }
+    }
+
     fun sendMessage() {
         val text = _uiState.value.inputText.trim()
         val sender = _uiState.value.currentUser ?: return
         if (text.isEmpty() || _uiState.value.isSending) return
 
+        val editing = _uiState.value.editingMessage
+        val replying = _uiState.value.replyingTo
+
         viewModelScope.launch {
-            _uiState.update { it.copy(isSending = true, inputText = "") }
+            _uiState.update {
+                it.copy(
+                    isSending = true,
+                    inputText = "",
+                    editingMessage = null,
+                    replyingTo = null
+                )
+            }
             // Immediately clear the ephemeral live draft
             liveRepo.updateLiveDraft(chatId, currentUid, active = false, draft = "")
-            chatRepo.sendMessage(chatId, sender, peerUid, text)
+
+            if (editing != null) {
+                val isLast = _uiState.value.messages.lastOrNull()?.id == editing.id
+                chatRepo.editMessage(chatId, editing.id, text, isLast)
+            } else {
+                chatRepo.sendMessage(chatId, sender, peerUid, text, replyTo = replying)
+            }
+
             _uiState.update { it.copy(isSending = false) }
         }
     }
