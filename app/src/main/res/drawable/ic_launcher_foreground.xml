@@ -1,0 +1,22 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Left vertical editorial bar of the K -->
+    <path
+        android:fillColor="#FAFAFA"
+        android:pathData="M37,32h6.5v44h-6.5z" />
+    <!-- Upper diagonal stroke (Electric Indigo) -->
+    <path
+        android:fillColor="#6366F1"
+        android:pathData="M43.5,53L65,32h8.5L51.5,53z" />
+    <!-- Lower diagonal stroke (Cyan Pulse accent) -->
+    <path
+        android:fillColor="#22D3EE"
+        android:pathData="M49.5,51L73.5,76h-8.5L43.5,53.5z" />
+    <!-- Subtle live-pulse dot -->
+    <path
+        android:fillColor="#22D3EE"
+        android:pathData="M71,32m-2.5,0a2.5,2.5 0 1,1 5,0a2.5,2.5 0 1,1 -5,0" />
+</vector>
