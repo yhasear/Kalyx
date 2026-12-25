@@ -132,6 +132,114 @@ class ChatRepository(
         batch.commit().await()
     }
 
+    suspend fun sendPoll(
+        chatId: String,
+        sender: User,
+        peerUid: String,
+        question: String,
+        options: List<String>
+    ): Result<Unit> = runCatching {
+        val cleanQuestion = question.trim()
+        val cleanOptions = options.map { it.trim() }.filter { it.isNotEmpty() }.take(5)
+        require(cleanQuestion.isNotEmpty() && cleanOptions.size >= 2)
+
+        val now = System.currentTimeMillis()
+        val chatRef = firestore.collection("conversations").document(chatId)
+        val msgRef = chatRef.collection("messages").document()
+
+        val message = Message(
+            id = msgRef.id,
+            senderId = sender.uid,
+            senderName = sender.displayName,
+            text = cleanQuestion,
+            type = "POLL",
+            timestamp = now,
+            pollOptions = cleanOptions
+        )
+
+        val batch = firestore.batch()
+        batch.set(msgRef, message)
+        batch.update(
+            chatRef,
+            mapOf(
+                "lastMessage" to "Poll: $cleanQuestion",
+                "lastSenderId" to sender.uid,
+                "updatedAt" to now,
+                "unreadCount.$peerUid" to FieldValue.increment(1)
+            )
+        )
+        batch.commit().await()
+    }
+
+    suspend fun votePoll(
+        chatId: String,
+        messageId: String,
+        optionIndex: Int,
+        uid: String,
+        currentlyVoted: Boolean
+    ): Result<Unit> = runCatching {
+        val ref = firestore.collection("conversations")
+            .document(chatId)
+            .collection("messages")
+            .document(messageId)
+
+        val op = if (currentlyVoted) FieldValue.arrayRemove(uid) else FieldValue.arrayUnion(uid)
+        ref.update("pollVotes.$optionIndex", op).await()
+    }
+
+    suspend fun sendChecklist(
+        chatId: String,
+        sender: User,
+        peerUid: String,
+        title: String,
+        items: List<String>
+    ): Result<Unit> = runCatching {
+        val cleanTitle = title.trim().ifEmpty { "Checklist" }
+        val cleanItems = items.map { it.trim() }.filter { it.isNotEmpty() }.take(10)
+        require(cleanItems.isNotEmpty())
+
+        val now = System.currentTimeMillis()
+        val chatRef = firestore.collection("conversations").document(chatId)
+        val msgRef = chatRef.collection("messages").document()
+
+        val message = Message(
+            id = msgRef.id,
+            senderId = sender.uid,
+            senderName = sender.displayName,
+            text = cleanTitle,
+            type = "CHECKLIST",
+            timestamp = now,
+            checklistItems = cleanItems
+        )
+
+        val batch = firestore.batch()
+        batch.set(msgRef, message)
+        batch.update(
+            chatRef,
+            mapOf(
+                "lastMessage" to "Checklist: $cleanTitle",
+                "lastSenderId" to sender.uid,
+                "updatedAt" to now,
+                "unreadCount.$peerUid" to FieldValue.increment(1)
+            )
+        )
+        batch.commit().await()
+    }
+
+    suspend fun toggleChecklistItem(
+        chatId: String,
+        messageId: String,
+        itemIndex: Int,
+        newDoneState: Boolean
+    ): Result<Unit> = runCatching {
+        firestore.collection("conversations")
+            .document(chatId)
+            .collection("messages")
+            .document(messageId)
+            .update("checklistDone.$itemIndex", newDoneState)
+            .await()
+    }
+
     suspend fun toggleReaction(
         chatId: String,
         messageId: String,
