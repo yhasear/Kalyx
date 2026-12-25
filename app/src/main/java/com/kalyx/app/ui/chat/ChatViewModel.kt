@@ -29,7 +29,9 @@ data class ChatUiState(
     val selectedMessage: Message? = null,
     // Phase 2 — Step 2: SplitThread
     val threadParent: Message? = null,
-    val expandedThreadIds: Set<String> = emptySet()
+    val expandedThreadIds: Set<String> = emptySet(),
+    // Phase 2 — Step 3: Rich Editorial Utility Cards
+    val showUtilitySheet: Boolean = false
 )
 
 class ChatViewModel(
@@ -112,6 +114,42 @@ class ChatViewModel(
 
     fun dismissSheet() = _uiState.update {
         it.copy(selectedMessage = null)
+    }
+
+    fun openUtilitySheet() = _uiState.update {
+        it.copy(showUtilitySheet = true)
+    }
+
+    fun dismissUtilitySheet() = _uiState.update {
+        it.copy(showUtilitySheet = false)
+    }
+
+    fun sendPoll(question: String, options: List<String>) {
+        val sender = _uiState.value.currentUser ?: return
+        viewModelScope.launch {
+            chatRepo.sendPoll(chatId, sender, peerUid, question, options)
+        }
+    }
+
+    fun votePoll(msg: Message, optionIndex: Int) {
+        if (currentUid.isBlank()) return
+        val alreadyVoted = msg.pollVotes[optionIndex.toString()]?.contains(currentUid) == true
+        viewModelScope.launch {
+            chatRepo.votePoll(chatId, msg.id, optionIndex, currentUid, alreadyVoted)
+        }
+    }
+
+    fun sendChecklist(title: String, items: List<String>) {
+        val sender = _uiState.value.currentUser ?: return
+        viewModelScope.launch {
+            chatRepo.sendChecklist(chatId, sender, peerUid, title, items)
+        }
+    }
+
+    fun toggleChecklistItem(msg: Message, itemIndex: Int, newDone: Boolean) {
+        viewModelScope.launch {
+            chatRepo.toggleChecklistItem(chatId, msg.id, itemIndex, newDone)
+        }
     }
 
     fun startReply(msg: Message) = _uiState.update {
