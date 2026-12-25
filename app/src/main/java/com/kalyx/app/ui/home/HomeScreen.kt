@@ -1,7 +1,6 @@
 package com.kalyx.app.ui.home
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -11,16 +10,19 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Logout
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.kalyx.app.MainActivity
+import com.kalyx.app.data.local.PrivacyPrefs
 import com.kalyx.app.ui.components.BentoTile
+import com.kalyx.app.ui.components.PrivacySettingsSheet
 import com.kalyx.app.ui.theme.*
 
 @Composable
@@ -30,6 +32,13 @@ fun HomeScreen(
     vm: HomeViewModel = viewModel()
 ) {
     val state by vm.uiState.collectAsState()
+    val context = LocalContext.current
+    val activity = context as? MainActivity
+    val privacyPrefs = remember(context) { PrivacyPrefs(context) }
+
+    var showPrivacySheet by remember { mutableStateOf(false) }
+    var blockScreenshots by remember { mutableStateOf(privacyPrefs.blockScreenshots) }
+    var appLockEnabled by remember { mutableStateOf(privacyPrefs.appLockEnabled) }
 
     Scaffold(
         containerColor = ObsidianBackground,
@@ -69,12 +78,21 @@ fun HomeScreen(
                     )
                 }
 
-                IconButton(onClick = { vm.signOut(onSignedOut) }) {
-                    Icon(
-                        imageVector = Icons.Rounded.Logout,
-                        contentDescription = "Sign out",
-                        tint = TextSecondary
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { showPrivacySheet = true }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Shield,
+                            contentDescription = "Privacy & Security",
+                            tint = if (blockScreenshots || appLockEnabled) CyanPulse else TextSecondary
+                        )
+                    }
+                    IconButton(onClick = { vm.signOut(onSignedOut) }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Logout,
+                            contentDescription = "Sign out",
+                            tint = TextSecondary
+                        )
+                    }
                 }
             }
 
@@ -142,6 +160,30 @@ fun HomeScreen(
                 }
             }
         }
+    }
+
+    if (showPrivacySheet) {
+        PrivacySettingsSheet(
+            blockScreenshots = blockScreenshots,
+            appLockEnabled = appLockEnabled,
+            onToggleScreenshots = { enabled ->
+                blockScreenshots = enabled
+                if (activity != null) {
+                    activity.applyScreenshotProtection(enabled)
+                } else {
+                    privacyPrefs.blockScreenshots = enabled
+                }
+            },
+            onToggleAppLock = { enabled ->
+                appLockEnabled = enabled
+                if (activity != null) {
+                    activity.setAppLockEnabled(enabled)
+                } else {
+                    privacyPrefs.appLockEnabled = enabled
+                }
+            },
+            onDismiss = { showPrivacySheet = false }
+        )
     }
 
     if (state.isNewChatDialogOpen) {
