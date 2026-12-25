@@ -13,7 +13,9 @@ data class Message(
     val replyToPreview: String? = null,
     val reactions: Map<String, List<String>> = emptyMap(), // emoji -> list of uids
     val editedAt: Long? = null,
-    val deleted: Boolean = false
+    val deleted: Boolean = false,
+    // Phase 2 — Step 2: SplitThread
+    val parentThreadId: String? = null
 )
 
 data class VaultItem(
