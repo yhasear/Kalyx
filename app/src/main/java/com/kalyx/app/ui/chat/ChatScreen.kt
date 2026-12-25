@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.*
@@ -25,9 +26,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.kalyx.app.ui.components.EditorialMessageRow
+import com.kalyx.app.ui.components.EditorialUtilityCard
 import com.kalyx.app.ui.components.LivePulseIndicator
 import com.kalyx.app.ui.components.MessageActionSheet
 import com.kalyx.app.ui.components.ThreadBranchSection
+import com.kalyx.app.ui.components.UtilityCardSheet
 import com.kalyx.app.ui.theme.*
 
 @Composable
@@ -232,6 +235,20 @@ fun ChatScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
+                        IconButton(
+                            onClick = vm::openUtilitySheet,
+                            modifier = Modifier
+                                .size(44.dp)
+                                .background(color = SurfaceGraphite, shape = CircleShape)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = "Create poll or checklist",
+                                tint = TextPrimary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+
                         OutlinedTextField(
                             value = state.inputText,
                             onValueChange = vm::onInputChange,
@@ -304,24 +321,35 @@ fun ChatScreen(
                     (msg.timestamp - prev.timestamp > 5 * 60 * 1000L)
                 val replies = threadsByRoot[msg.id].orEmpty()
 
-                EditorialMessageRow(
-                    senderName = msg.senderName,
-                    text = msg.text,
-                    timestamp = msg.timestamp,
-                    isSelf = msg.senderId == vm.currentUid,
-                    showHeader = showHeader,
-                    replyToSender = msg.replyToSender,
-                    replyToPreview = msg.replyToPreview,
-                    reactions = msg.reactions,
-                    currentUid = vm.currentUid,
-                    editedAt = msg.editedAt,
-                    deleted = msg.deleted,
-                    isBookmarked = state.bookmarkedIds.contains(msg.id),
-                    onSwipeReply = { vm.startReply(msg) },
-                    onSwipeThread = { vm.startThreadReply(msg) },
-                    onLongPress = { vm.selectMessage(msg) },
-                    onReactionTap = { emoji -> vm.toggleReaction(msg, emoji) }
-                )
+                if (!msg.deleted && (msg.type == "POLL" || msg.type == "CHECKLIST")) {
+                    EditorialUtilityCard(
+                        message = msg,
+                        currentUid = vm.currentUid,
+                        isSelf = msg.senderId == vm.currentUid,
+                        onVotePoll = { idx -> vm.votePoll(msg, idx) },
+                        onToggleChecklist = { idx, done -> vm.toggleChecklistItem(msg, idx, done) },
+                        onLongPress = { vm.selectMessage(msg) }
+                    )
+                } else {
+                    EditorialMessageRow(
+                        senderName = msg.senderName,
+                        text = msg.text,
+                        timestamp = msg.timestamp,
+                        isSelf = msg.senderId == vm.currentUid,
+                        showHeader = showHeader,
+                        replyToSender = msg.replyToSender,
+                        replyToPreview = msg.replyToPreview,
+                        reactions = msg.reactions,
+                        currentUid = vm.currentUid,
+                        editedAt = msg.editedAt,
+                        deleted = msg.deleted,
+                        isBookmarked = state.bookmarkedIds.contains(msg.id),
+                        onSwipeReply = { vm.startReply(msg) },
+                        onSwipeThread = { vm.startThreadReply(msg) },
+                        onLongPress = { vm.selectMessage(msg) },
+                        onReactionTap = { emoji -> vm.toggleReaction(msg, emoji) }
+                    )
+                }
 
                 ThreadBranchSection(
                     replies = replies,
@@ -364,6 +392,15 @@ fun ChatScreen(
             onEdit = { vm.startEdit(msg) },
             onToggleBookmark = { vm.toggleBookmark(msg) },
             onDeleteForBoth = { vm.deleteForBoth(msg) }
+        )
+    }
+
+    // Utility card creator sheet (Polls & Checklists)
+    if (state.showUtilitySheet) {
+        UtilityCardSheet(
+            onDismiss = vm::dismissUtilitySheet,
+            onCreatePoll = vm::sendPoll,
+            onCreateChecklist = vm::sendChecklist
         )
     }
 }
