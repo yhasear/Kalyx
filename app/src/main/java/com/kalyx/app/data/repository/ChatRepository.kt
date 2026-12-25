@@ -94,7 +94,8 @@ class ChatRepository(
         sender: User,
         peerUid: String,
         text: String,
-        replyTo: Message? = null
+        replyTo: Message? = null,
+        parentThreadId: String? = null
     ): Result<Unit> = runCatching {
         val trimmed = text.trim()
         require(trimmed.isNotEmpty())
@@ -111,15 +112,18 @@ class ChatRepository(
             timestamp = now,
             replyToId = replyTo?.id,
             replyToSender = replyTo?.senderName,
-            replyToPreview = replyTo?.text?.take(80)
+            replyToPreview = replyTo?.text?.take(80),
+            parentThreadId = parentThreadId
         )
+
+        val preview = if (parentThreadId != null) "↳ $trimmed" else trimmed
 
         val batch = firestore.batch()
         batch.set(msgRef, message)
         batch.update(
             chatRef,
             mapOf(
-                "lastMessage" to trimmed,
+                "lastMessage" to preview,
                 "lastSenderId" to sender.uid,
                 "updatedAt" to now,
                 "unreadCount.$peerUid" to FieldValue.increment(1)
