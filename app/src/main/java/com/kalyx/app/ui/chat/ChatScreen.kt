@@ -13,17 +13,20 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.kalyx.app.ui.components.EditorialMessageRow
 import com.kalyx.app.ui.components.LivePulseIndicator
+import com.kalyx.app.ui.components.MessageActionSheet
 import com.kalyx.app.ui.theme.*
 
 @Composable
@@ -157,6 +160,57 @@ fun ChatScreen(
             ) {
                 Column {
                     HorizontalDivider(color = HairlineBorder, thickness = HairlineStrokeWidth)
+
+                    // Inline Reply / Edit context bar
+                    val ctxMsg = state.editingMessage ?: state.replyingTo
+                    if (ctxMsg != null) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(SurfaceCarbon)
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(2.dp)
+                                    .height(28.dp)
+                                    .background(if (state.editingMessage != null) CyanPulse else ElectricIndigo)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (state.editingMessage != null) {
+                                        "Editing message"
+                                    } else {
+                                        "Replying to ${ctxMsg.senderName}"
+                                    },
+                                    style = KalyxMono.Timestamp.copy(
+                                        color = if (state.editingMessage != null) CyanPulse else ElectricIndigo
+                                    )
+                                )
+                                Text(
+                                    text = ctxMsg.text,
+                                    style = KalyxTypography.bodyMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            IconButton(
+                                onClick = vm::cancelComposerContext,
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Cancel",
+                                    tint = TextSecondary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                        HorizontalDivider(color = HairlineBorder, thickness = HairlineStrokeWidth)
+                    }
+
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -170,7 +224,11 @@ fun ChatScreen(
                             onValueChange = vm::onInputChange,
                             placeholder = {
                                 Text(
-                                    text = if (state.isLiveModeEnabled) "Streaming live keystrokes..." else "Write a message...",
+                                    text = when {
+                                        state.editingMessage != null -> "Edit message..."
+                                        state.isLiveModeEnabled -> "Streaming live keystrokes..."
+                                        else -> "Write a message..."
+                                    },
                                     style = KalyxTypography.bodyMedium.copy(
                                         color = if (state.isLiveModeEnabled) CyanPulse.copy(alpha = 0.7f) else TextMuted
                                     )
@@ -182,7 +240,10 @@ fun ChatScreen(
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedContainerColor = SurfaceGraphite,
                                 unfocusedContainerColor = SurfaceCarbon,
-                                focusedBorderColor = if (state.isLiveModeEnabled) CyanPulse else ElectricIndigo,
+                                focusedBorderColor = when {
+                                    state.editingMessage != null || state.isLiveModeEnabled -> CyanPulse
+                                    else -> ElectricIndigo
+                                },
                                 unfocusedBorderColor = HairlineBorder,
                                 cursorColor = if (state.isLiveModeEnabled) CyanPulse else ElectricIndigo
                             ),
@@ -201,7 +262,7 @@ fun ChatScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.Send,
-                                contentDescription = "Send",
+                                contentDescription = if (state.editingMessage != null) "Save edit" else "Send",
                                 tint = if (state.inputText.isNotBlank()) TextPrimary else TextMuted,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -231,7 +292,17 @@ fun ChatScreen(
                     text = msg.text,
                     timestamp = msg.timestamp,
                     isSelf = msg.senderId == vm.currentUid,
-                    showHeader = showHeader
+                    showHeader = showHeader,
+                    replyToSender = msg.replyToSender,
+                    replyToPreview = msg.replyToPreview,
+                    reactions = msg.reactions,
+                    currentUid = vm.currentUid,
+                    editedAt = msg.editedAt,
+                    deleted = msg.deleted,
+                    isBookmarked = state.bookmarkedIds.contains(msg.id),
+                    onSwipeReply = { vm.startReply(msg) },
+                    onLongPress = { vm.selectMessage(msg) },
+                    onReactionTap = { emoji -> vm.toggleReaction(msg, emoji) }
                 )
             }
 
@@ -248,5 +319,20 @@ fun ChatScreen(
                 }
             }
         }
+    }
+
+    // Long-press context sheet
+    state.selectedMessage?.let { msg ->
+        MessageActionSheet(
+            message = msg,
+            currentUid = vm.currentUid,
+            isBookmarked = state.bookmarkedIds.contains(msg.id),
+            onDismiss = vm::dismissSheet,
+            onReact = { emoji -> vm.toggleReaction(msg, emoji) },
+            onReply = { vm.startReply(msg) },
+            onEdit = { vm.startEdit(msg) },
+            onToggleBookmark = { vm.toggleBookmark(msg) },
+            onDeleteForBoth = { vm.deleteForBoth(msg) }
+        )
     }
 }
