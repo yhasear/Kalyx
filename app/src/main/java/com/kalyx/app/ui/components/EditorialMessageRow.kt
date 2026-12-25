@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Reply
 import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.SubdirectoryArrowRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -51,6 +52,7 @@ fun EditorialMessageRow(
     deleted: Boolean = false,
     isBookmarked: Boolean = false,
     onSwipeReply: () -> Unit = {},
+    onSwipeThread: (() -> Unit)? = null,
     onLongPress: () -> Unit = {},
     onReactionTap: (String) -> Unit = {},
     modifier: Modifier = Modifier
@@ -74,6 +76,7 @@ fun EditorialMessageRow(
     Box(
         modifier = modifier.fillMaxWidth()
     ) {
+        // Swipe-right reply indicator
         if (animatedOffset > 12f && !isLiveDraft && !deleted) {
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.Reply,
@@ -86,6 +89,19 @@ fun EditorialMessageRow(
             )
         }
 
+        // Swipe-left thread reply indicator
+        if (animatedOffset < -12f && onSwipeThread != null && !isLiveDraft && !deleted) {
+            Icon(
+                imageVector = Icons.Rounded.SubdirectoryArrowRight,
+                contentDescription = "Reply in thread",
+                tint = CyanPulse.copy(alpha = (-animatedOffset / 96f).coerceIn(0f, 1f)),
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 2.dp)
+                    .size(18.dp)
+            )
+        }
+
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -93,10 +109,14 @@ fun EditorialMessageRow(
                 .then(
                     if (!isLiveDraft && !deleted) {
                         Modifier
-                            .pointerInput(Unit) {
+                            .pointerInput(onSwipeThread != null) {
+                                val minDrag = if (onSwipeThread != null) -110f else 0f
                                 detectHorizontalDragGestures(
                                     onDragEnd = {
-                                        if (dragOffset >= 84f) onSwipeReply()
+                                        when {
+                                            dragOffset >= 84f -> onSwipeReply()
+                                            dragOffset <= -84f && onSwipeThread != null -> onSwipeThread()
+                                        }
                                         dragOffset = 0f
                                         triggered = false
                                     },
@@ -105,9 +125,9 @@ fun EditorialMessageRow(
                                         triggered = false
                                     },
                                     onHorizontalDrag = { _, delta ->
-                                        val next = (dragOffset + delta).coerceIn(0f, 110f)
+                                        val next = (dragOffset + delta).coerceIn(minDrag, 110f)
                                         dragOffset = next
-                                        if (next >= 84f && !triggered) {
+                                        if ((next >= 84f || next <= -84f) && !triggered) {
                                             triggered = true
                                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         }
