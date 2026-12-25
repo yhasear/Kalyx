@@ -1,7 +1,6 @@
 package com.kalyx.app.ui.components
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -11,6 +10,7 @@ import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.SubdirectoryArrowRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -30,9 +30,11 @@ fun MessageActionSheet(
     message: Message,
     currentUid: String,
     isBookmarked: Boolean,
+    canStartThread: Boolean = true,
     onDismiss: () -> Unit,
     onReact: (String) -> Unit,
     onReply: () -> Unit,
+    onReplyInThread: () -> Unit = {},
     onEdit: () -> Unit,
     onToggleBookmark: () -> Unit,
     onDeleteForBoth: () -> Unit
@@ -93,6 +95,17 @@ fun MessageActionSheet(
                         onDismiss()
                     }
                 )
+                if (canStartThread && !message.deleted) {
+                    SheetActionRow(
+                        icon = Icons.Rounded.SubdirectoryArrowRight,
+                        label = "Reply in thread",
+                        tint = CyanPulse,
+                        onClick = {
+                            onReplyInThread()
+                            onDismiss()
+                        }
+                    )
+                }
                 SheetActionRow(
                     icon = if (isBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
                     label = if (isBookmarked) "Remove from Vault" else "Save to Vault",
