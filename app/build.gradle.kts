@@ -53,6 +53,7 @@ dependencies {
     implementation(libs.androidx.material3)
     implementation(libs.androidx.material.icons.extended)
     implementation(libs.androidx.navigation.compose)
+    implementation("androidx.biometric:biometric:1.1.0")
 
     // Firebase (Spark Plan only)
     implementation(platform(libs.firebase.bom))
