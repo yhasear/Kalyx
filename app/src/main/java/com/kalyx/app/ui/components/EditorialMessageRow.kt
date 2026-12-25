@@ -1,20 +1,40 @@
 package com.kalyx.app.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Reply
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.kalyx.app.ui.theme.*
 import java.text.SimpleDateFormat
 import java.util.*
+import kotlin.math.roundToInt
 
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun EditorialMessageRow(
     senderName: String,
@@ -23,85 +43,237 @@ fun EditorialMessageRow(
     isSelf: Boolean,
     showHeader: Boolean,
     isLiveDraft: Boolean = false,
+    replyToSender: String? = null,
+    replyToPreview: String? = null,
+    reactions: Map<String, List<String>> = emptyMap(),
+    currentUid: String = "",
+    editedAt: Long? = null,
+    deleted: Boolean = false,
+    isBookmarked: Boolean = false,
+    onSwipeReply: () -> Unit = {},
+    onLongPress: () -> Unit = {},
+    onReactionTap: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val haptics = LocalHapticFeedback.current
+    var dragOffset by remember { mutableFloatStateOf(0f) }
+    var triggered by remember { mutableStateOf(false) }
+    val animatedOffset by animateFloatAsState(
+        targetValue = dragOffset,
+        animationSpec = KalyxMotion.snappySpring(),
+        label = "swipeReplyOffset"
+    )
+
     val barColor = when {
         isLiveDraft -> EditorialBarLive
+        deleted -> TextMuted.copy(alpha = 0.4f)
         isSelf -> EditorialBarSelf
         else -> EditorialBarPeer
     }
 
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(
-                top = if (showHeader) 14.dp else 3.dp,
-                bottom = 2.dp
-            )
-            .height(IntrinsicSize.Min)
+    Box(
+        modifier = modifier.fillMaxWidth()
     ) {
-        // 2dp Editorial Vertical Accent Bar
-        Box(
-            modifier = Modifier
-                .width(2.dp)
-                .fillMaxHeight()
-                .background(barColor)
-        )
+        if (animatedOffset > 12f && !isLiveDraft && !deleted) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.Reply,
+                contentDescription = "Reply",
+                tint = ElectricIndigo.copy(alpha = (animatedOffset / 96f).coerceIn(0f, 1f)),
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .padding(start = 2.dp)
+                    .size(18.dp)
+            )
+        }
 
-        Spacer(modifier = Modifier.width(12.dp))
-
-        Column(
+        Row(
             modifier = Modifier
-                .weight(1f)
-                .padding(vertical = 1.dp)
+                .fillMaxWidth()
+                .offset { IntOffset(animatedOffset.roundToInt(), 0) }
+                .then(
+                    if (!isLiveDraft && !deleted) {
+                        Modifier
+                            .pointerInput(Unit) {
+                                detectHorizontalDragGestures(
+                                    onDragEnd = {
+                                        if (dragOffset >= 84f) onSwipeReply()
+                                        dragOffset = 0f
+                                        triggered = false
+                                    },
+                                    onDragCancel = {
+                                        dragOffset = 0f
+                                        triggered = false
+                                    },
+                                    onHorizontalDrag = { _, delta ->
+                                        val next = (dragOffset + delta).coerceIn(0f, 110f)
+                                        dragOffset = next
+                                        if (next >= 84f && !triggered) {
+                                            triggered = true
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        }
+                                    }
+                                )
+                            }
+                            .combinedClickable(
+                                onClick = {},
+                                onLongClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onLongPress()
+                                }
+                            )
+                    } else Modifier
+                )
+                .padding(
+                    top = if (showHeader) 14.dp else 3.dp,
+                    bottom = 2.dp
+                )
+                .height(IntrinsicSize.Min)
         ) {
-            if (showHeader) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(bottom = 3.dp)
-                ) {
-                    Text(
-                        text = if (isSelf) "You" else senderName,
-                        style = KalyxTypography.labelMedium.copy(
-                            color = when {
-                                isLiveDraft -> CyanPulse
-                                isSelf -> ElectricIndigo
-                                else -> TextPrimary
-                            },
-                            fontWeight = FontWeight.SemiBold
+            // 2dp Editorial Vertical Accent Bar
+            Box(
+                modifier = Modifier
+                    .width(2.dp)
+                    .fillMaxHeight()
+                    .background(barColor)
+            )
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(vertical = 1.dp)
+            ) {
+                if (showHeader) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(bottom = 3.dp)
+                    ) {
+                        Text(
+                            text = if (isSelf) "You" else senderName,
+                            style = KalyxTypography.labelMedium.copy(
+                                color = when {
+                                    isLiveDraft -> CyanPulse
+                                    isSelf -> ElectricIndigo
+                                    else -> TextPrimary
+                                },
+                                fontWeight = FontWeight.SemiBold
+                            )
                         )
-                    )
-                    if (isLiveDraft) {
-                        Surface(
-                            color = CyanPulseMuted,
-                            shape = KalyxShapes.extraSmall
-                        ) {
+                        if (isLiveDraft) {
+                            Surface(
+                                color = CyanPulseMuted,
+                                shape = KalyxShapes.extraSmall
+                            ) {
+                                Text(
+                                    text = "LIVE",
+                                    style = KalyxMono.LiveBadge,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                )
+                            }
+                        } else {
                             Text(
-                                text = "LIVE",
-                                style = KalyxMono.LiveBadge,
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                text = formatEditorialTime(timestamp),
+                                style = KalyxMono.Timestamp
                             )
                         }
-                    } else {
+                        if (editedAt != null && !deleted) {
+                            Text(
+                                text = "edited",
+                                style = KalyxMono.Timestamp.copy(color = TextMuted)
+                            )
+                        }
+                        if (isBookmarked && !deleted) {
+                            Icon(
+                                imageVector = Icons.Rounded.Bookmark,
+                                contentDescription = "Saved in Vault",
+                                tint = CyanPulse,
+                                modifier = Modifier.size(12.dp)
+                            )
+                        }
+                    }
+                }
+
+                // Inline quote-reply reference
+                if (!deleted && !replyToPreview.isNullOrBlank()) {
+                    Row(
+                        modifier = Modifier
+                            .padding(bottom = 5.dp)
+                            .height(IntrinsicSize.Min),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(2.dp)
+                                .fillMaxHeight()
+                                .background(TextMuted.copy(alpha = 0.6f))
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = formatEditorialTime(timestamp),
-                            style = KalyxMono.Timestamp
+                            text = "${replyToSender ?: "Message"}: $replyToPreview",
+                            style = KalyxTypography.bodyMedium.copy(
+                                color = TextSecondary,
+                                fontSize = 12.sp
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
-            }
 
-            AnimatedVisibility(
-                visible = true,
-                enter = fadeIn(KalyxMotion.smoothSpring())
-            ) {
-                Text(
-                    text = if (isLiveDraft) "$text▍" else text,
-                    style = KalyxTypography.bodyLarge.copy(
-                        color = if (isLiveDraft) CyanPulse.copy(alpha = 0.92f) else TextPrimary
+                AnimatedVisibility(
+                    visible = true,
+                    enter = fadeIn(KalyxMotion.smoothSpring())
+                ) {
+                    Text(
+                        text = when {
+                            deleted -> "Message deleted"
+                            isLiveDraft -> "$text▍"
+                            else -> text
+                        },
+                        style = KalyxTypography.bodyLarge.copy(
+                            color = when {
+                                deleted -> TextMuted
+                                isLiveDraft -> CyanPulse.copy(alpha = 0.92f)
+                                else -> TextPrimary
+                            },
+                            fontStyle = if (deleted) FontStyle.Italic else FontStyle.Normal
+                        )
                     )
-                )
+                }
+
+                // Reaction pills
+                val nonEmptyReactions = reactions.filter { it.value.isNotEmpty() }
+                if (!deleted && nonEmptyReactions.isNotEmpty()) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(top = 6.dp)
+                    ) {
+                        nonEmptyReactions.forEach { (emoji, uids) ->
+                            val mine = uids.contains(currentUid)
+                            Surface(
+                                color = if (mine) ElectricIndigoMuted else SurfaceGraphite,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(
+                                    HairlineStrokeWidth,
+                                    if (mine) ElectricIndigo else HairlineBorder
+                                ),
+                                modifier = Modifier.clickable { onReactionTap(emoji) }
+                            ) {
+                                Text(
+                                    text = "$emoji ${uids.size}",
+                                    style = KalyxMono.Timestamp.copy(
+                                        color = if (mine) TextPrimary else TextSecondary,
+                                        fontSize = 11.sp
+                                    ),
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }
