@@ -5,7 +5,7 @@ data class Message(
     val senderId: String = "",
     val senderName: String = "",
     val text: String = "",
-    val type: String = "TEXT",
+    val type: String = "TEXT", // "TEXT", "POLL", "CHECKLIST"
     val timestamp: Long = 0L,
     // Phase 2 — Step 1 fields (backward compatible with Phase 1 docs)
     val replyToId: String? = null,
@@ -15,7 +15,12 @@ data class Message(
     val editedAt: Long? = null,
     val deleted: Boolean = false,
     // Phase 2 — Step 2: SplitThread
-    val parentThreadId: String? = null
+    val parentThreadId: String? = null,
+    // Phase 2 — Step 3: Rich Editorial Utility Cards
+    val pollOptions: List<String> = emptyList(),
+    val pollVotes: Map<String, List<String>> = emptyMap(), // optionIndexString -> list of uids
+    val checklistItems: List<String> = emptyList(),
+    val checklistDone: Map<String, Boolean> = emptyMap() // itemIndexString -> checked
 )
 
 data class VaultItem(
