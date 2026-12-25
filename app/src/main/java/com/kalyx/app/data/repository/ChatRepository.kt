@@ -6,6 +6,7 @@ import com.google.firebase.firestore.Query
 import com.kalyx.app.data.model.Conversation
 import com.kalyx.app.data.model.Message
 import com.kalyx.app.data.model.User
+import com.kalyx.app.data.model.VaultItem
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -92,7 +93,8 @@ class ChatRepository(
         chatId: String,
         sender: User,
         peerUid: String,
-        text: String
+        text: String,
+        replyTo: Message? = null
     ): Result<Unit> = runCatching {
         val trimmed = text.trim()
         require(trimmed.isNotEmpty())
@@ -106,7 +108,10 @@ class ChatRepository(
             senderName = sender.displayName,
             text = trimmed,
             type = "TEXT",
-            timestamp = now
+            timestamp = now,
+            replyToId = replyTo?.id,
+            replyToSender = replyTo?.senderName,
+            replyToPreview = replyTo?.text?.take(80)
         )
 
         val batch = firestore.batch()
@@ -121,6 +126,103 @@ class ChatRepository(
             )
         )
         batch.commit().await()
+    }
+
+    suspend fun toggleReaction(
+        chatId: String,
+        messageId: String,
+        emoji: String,
+        uid: String,
+        currentlyReacted: Boolean
+    ): Result<Unit> = runCatching {
+        val ref = firestore.collection("conversations")
+            .document(chatId)
+            .collection("messages")
+            .document(messageId)
+
+        val op = if (currentlyReacted) FieldValue.arrayRemove(uid) else FieldValue.arrayUnion(uid)
+        ref.update("reactions.$emoji", op).await()
+    }
+
+    suspend fun editMessage(
+        chatId: String,
+        messageId: String,
+        newText: String,
+        isLastMessage: Boolean
+    ): Result<Unit> = runCatching {
+        val trimmed = newText.trim()
+        require(trimmed.isNotEmpty())
+        val now = System.currentTimeMillis()
+        val chatRef = firestore.collection("conversations").document(chatId)
+        val msgRef = chatRef.collection("messages").document(messageId)
+
+        val batch = firestore.batch()
+        batch.update(msgRef, mapOf("text" to trimmed, "editedAt" to now))
+        if (isLastMessage) {
+            batch.update(chatRef, "lastMessage", trimmed)
+        }
+        batch.commit().await()
+    }
+
+    suspend fun deleteMessageForBoth(
+        chatId: String,
+        messageId: String,
+        isLastMessage: Boolean
+    ): Result<Unit> = runCatching {
+        val chatRef = firestore.collection("conversations").document(chatId)
+        val msgRef = chatRef.collection("messages").document(messageId)
+
+        val batch = firestore.batch()
+        batch.update(
+            msgRef,
+            mapOf(
+                "text" to "",
+                "deleted" to true,
+                "editedAt" to System.currentTimeMillis()
+            )
+        )
+        if (isLastMessage) {
+            batch.update(chatRef, "lastMessage", "Message deleted")
+        }
+        batch.commit().await()
+    }
+
+    suspend fun toggleBookmark(
+        uid: String,
+        chatId: String,
+        message: Message,
+        currentlySaved: Boolean
+    ): Result<Unit> = runCatching {
+        val vaultId = "${chatId}_${message.id}"
+        val ref = firestore.collection("users").document(uid)
+            .collection("vault").document(vaultId)
+
+        if (currentlySaved) {
+            ref.delete().await()
+        } else {
+            val item = VaultItem(
+                id = vaultId,
+                chatId = chatId,
+                messageId = message.id,
+                senderName = message.senderName,
+                text = message.text,
+                originalTimestamp = message.timestamp,
+                savedAt = System.currentTimeMillis()
+            )
+            ref.set(item).await()
+        }
+    }
+
+    fun observeBookmarkedIds(uid: String, chatId: String): Flow<Set<String>> = callbackFlow {
+        val reg = firestore.collection("users").document(uid)
+            .collection("vault")
+            .whereEqualTo("chatId", chatId)
+            .addSnapshotListener { snap, _ ->
+                if (snap != null) {
+                    trySend(snap.documents.mapNotNull { it.getString("messageId") }.toSet())
+                }
+            }
+        awaitClose { reg.remove() }
     }
 
     suspend fun clearUnread(chatId: String, uid: String) {
