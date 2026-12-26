@@ -38,6 +38,9 @@ import com.kalyx.app.ui.components.ThreadBranchSection
 import com.kalyx.app.ui.components.UtilityCardSheet
 import com.kalyx.app.ui.theme.*
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
 
 @Composable
 fun ChatScreen(
@@ -154,9 +157,23 @@ fun ChatScreen(
                                     size = 5.dp
                                 )
                             }
+                            val statusText = when {
+                                peerIsLive -> "typing live…"
+                                state.isPeerOnline -> "online"
+                                state.peerLastSeen > 0L -> formatLastSeen(state.peerLastSeen)
+                                else -> "@$peerUsername"
+                            }
                             Text(
-                                text = "@$peerUsername",
-                                style = KalyxMono.Handle.copy(color = TextMuted)
+                                text = statusText,
+                                style = KalyxMono.Handle.copy(
+                                    color = when {
+                                        peerIsLive -> CyanPulse
+                                        state.isPeerOnline -> EmeraldOnline
+                                        else -> TextMuted
+                                    }
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
 
@@ -485,5 +502,23 @@ fun ChatScreen(
             onSelect = vm::setDisappearDuration,
             onDismiss = vm::dismissTimerSheet
         )
+    }
+}
+
+private fun formatLastSeen(millis: Long): String {
+    val now = Calendar.getInstance()
+    val then = Calendar.getInstance().apply { timeInMillis = millis }
+    val timeFmt = SimpleDateFormat("HH:mm", Locale.getDefault())
+    val dateFmt = SimpleDateFormat("MMM d", Locale.getDefault())
+
+    return when {
+        now.get(Calendar.YEAR) == then.get(Calendar.YEAR) &&
+            now.get(Calendar.DAY_OF_YEAR) == then.get(Calendar.DAY_OF_YEAR) ->
+            "last seen ${timeFmt.format(then.time)}"
+        now.get(Calendar.YEAR) == then.get(Calendar.YEAR) &&
+            now.get(Calendar.DAY_OF_YEAR) - then.get(Calendar.DAY_OF_YEAR) == 1 ->
+            "last seen yesterday ${timeFmt.format(then.time)}"
+        else ->
+            "last seen ${dateFmt.format(then.time)}"
     }
 }
