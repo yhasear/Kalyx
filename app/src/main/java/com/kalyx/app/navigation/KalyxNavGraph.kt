@@ -11,6 +11,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.kalyx.app.ui.auth.AuthScreen
 import com.kalyx.app.ui.chat.ChatScreen
 import com.kalyx.app.ui.home.HomeScreen
+import com.kalyx.app.ui.vault.VaultScreen
 
 @Composable
 fun KalyxNavGraph() {
@@ -38,9 +39,25 @@ fun KalyxNavGraph() {
                     val encodedHandle = Uri.encode(peerUsername)
                     navController.navigate("chat/$chatId/$peerUid/$encodedName/$encodedHandle")
                 },
+                onOpenVault = {
+                    navController.navigate("vault")
+                },
                 onSignedOut = {
                     navController.navigate("auth") {
                         popUpTo("home") { inclusive = true }
+                    }
+                }
+            )
+        }
+
+        composable("vault") {
+            VaultScreen(
+                onBack = { navController.popBackStack() },
+                onJumpToMessage = { chatId, peerUid, peerName, peerUsername, _, _ ->
+                    if (chatId.isNotBlank() && peerUid.isNotBlank()) {
+                        val encodedName = Uri.encode(peerName)
+                        val encodedHandle = Uri.encode(peerUsername)
+                        navController.navigate("chat/$chatId/$peerUid/$encodedName/$encodedHandle")
                     }
                 }
             )
