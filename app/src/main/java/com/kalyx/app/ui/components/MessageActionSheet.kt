@@ -10,6 +10,7 @@ import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.SubdirectoryArrowRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -35,6 +36,7 @@ fun MessageActionSheet(
     onReact: (String) -> Unit,
     onReply: () -> Unit,
     onReplyInThread: () -> Unit = {},
+    onTogglePin: () -> Unit = {},
     onEdit: () -> Unit,
     onToggleBookmark: () -> Unit,
     onDeleteForBoth: () -> Unit
@@ -102,6 +104,17 @@ fun MessageActionSheet(
                         tint = CyanPulse,
                         onClick = {
                             onReplyInThread()
+                            onDismiss()
+                        }
+                    )
+                }
+                if (!message.deleted) {
+                    SheetActionRow(
+                        icon = Icons.Rounded.PushPin,
+                        label = if (message.pinned) "Unpin message" else "Pin message",
+                        tint = if (message.pinned) ElectricIndigo else TextPrimary,
+                        onClick = {
+                            onTogglePin()
                             onDismiss()
                         }
                     )
