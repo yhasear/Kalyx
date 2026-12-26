@@ -23,10 +23,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.kalyx.app.data.model.VaultBookmark
 import com.kalyx.app.data.model.VaultFilter
-import com.kalyx.app.data.model.VaultItem
 import com.kalyx.app.ui.theme.*
 import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 
 @Composable
@@ -201,7 +202,7 @@ fun VaultScreen(
 
 @Composable
 private fun VaultItemCard(
-    item: VaultItem,
+    item: VaultBookmark,
     onClick: () -> Unit,
     onRemove: () -> Unit
 ) {
@@ -212,9 +213,11 @@ private fun VaultItemCard(
         else -> null
     }
 
-    val dateLabel = item.savedAt?.toDate()?.let {
-        SimpleDateFormat("MMM d", Locale.getDefault()).format(it)
-    }.orEmpty()
+    val dateLabel = if (item.savedAt > 0L) {
+        SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(item.savedAt))
+    } else {
+        ""
+    }
 
     Surface(
         color = SurfaceCarbon,
