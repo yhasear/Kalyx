@@ -274,6 +274,49 @@ class ChatRepository(
         batch.commit().await()
     }
 
+    suspend fun sendImage(
+        chatId: String,
+        sender: User,
+        peerUid: String,
+        imageUrl: String,
+        caption: String? = null,
+        disappearDurationMs: Long? = null
+    ): Result<Unit> = runCatching {
+        val cleanCaption = caption?.trim()?.takeIf { it.isNotEmpty() }
+        val now = System.currentTimeMillis()
+        val expiresAt = disappearDurationMs?.let { now + it }
+        val chatRef = firestore.collection("conversations").document(chatId)
+        val msgRef = chatRef.collection("messages").document()
+
+        val preview = cleanCaption?.let { "Photo: $it" } ?: "Photo"
+
+        val message = Message(
+            id = msgRef.id,
+            senderId = sender.uid,
+            senderName = sender.displayName,
+            text = cleanCaption ?: "Photo",
+            type = "IMAGE",
+            timestamp = now,
+            readBy = listOf(sender.uid),
+            expiresAt = expiresAt,
+            imageUrl = imageUrl,
+            imageCaption = cleanCaption
+        )
+
+        val batch = firestore.batch()
+        batch.set(msgRef, message)
+        batch.update(
+            chatRef,
+            mapOf(
+                "lastMessage" to preview,
+                "lastSenderId" to sender.uid,
+                "updatedAt" to now,
+                "unreadCount.$peerUid" to FieldValue.increment(1)
+            )
+        )
+        batch.commit().await()
+    }
+
     suspend fun toggleChecklistItem(
         chatId: String,
         messageId: String,
