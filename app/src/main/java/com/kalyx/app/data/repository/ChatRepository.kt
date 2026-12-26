@@ -6,7 +6,7 @@ import com.google.firebase.firestore.Query
 import com.kalyx.app.data.model.Conversation
 import com.kalyx.app.data.model.Message
 import com.kalyx.app.data.model.User
-import com.kalyx.app.data.model.VaultItem
+import com.kalyx.app.data.model.VaultBookmark
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -308,6 +308,9 @@ class ChatRepository(
     suspend fun toggleBookmark(
         uid: String,
         chatId: String,
+        peerUid: String,
+        peerName: String,
+        peerUsername: String,
         message: Message,
         currentlySaved: Boolean
     ): Result<Unit> = runCatching {
@@ -318,13 +321,17 @@ class ChatRepository(
         if (currentlySaved) {
             ref.delete().await()
         } else {
-            val item = VaultItem(
+            val item = VaultBookmark(
                 id = vaultId,
                 chatId = chatId,
                 messageId = message.id,
+                parentThreadId = message.parentThreadId,
+                peerUid = peerUid,
+                peerName = peerName,
+                peerUsername = peerUsername,
                 senderName = message.senderName,
+                type = message.type,
                 text = message.text,
-                originalTimestamp = message.timestamp,
                 savedAt = System.currentTimeMillis()
             )
             ref.set(item).await()
