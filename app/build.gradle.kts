@@ -63,4 +63,6 @@ dependencies {
     implementation(libs.kotlinx.coroutines.play.services)
     // Phase 4 — Step 1: Peer-to-peer Live Audio (WebRTC)
     implementation("io.getstream:stream-webrtc-android:1.3.8")
+    // Phase 4 — Steps 2 & 3: Cloudinary unsigned uploads
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
 }
