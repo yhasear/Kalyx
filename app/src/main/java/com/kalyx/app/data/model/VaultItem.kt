@@ -1,7 +1,5 @@
 package com.kalyx.app.data.model
 
-import com.google.firebase.Timestamp
-
 enum class VaultFilter(val label: String) {
     ALL("All"),
     POLLS("Polls"),
@@ -9,7 +7,7 @@ enum class VaultFilter(val label: String) {
     LINKS("Links")
 }
 
-data class VaultItem(
+data class VaultBookmark(
     val id: String = "",
     val chatId: String = "",
     val messageId: String = "",
@@ -20,7 +18,7 @@ data class VaultItem(
     val senderName: String = "",
     val type: String = "TEXT", // TEXT, POLL, CHECKLIST
     val text: String = "",
-    val savedAt: Timestamp? = null
+    val savedAt: Long = 0L
 ) {
     val hasLink: Boolean
         get() = URL_REGEX.containsMatchIn(text)
