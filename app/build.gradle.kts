@@ -61,4 +61,6 @@ dependencies {
     implementation(libs.firebase.firestore)
     implementation(libs.firebase.database)
     implementation(libs.kotlinx.coroutines.play.services)
+    // Phase 4 — Step 1: Peer-to-peer Live Audio (WebRTC)
+    implementation("io.getstream:stream-webrtc-android:1.3.8")
 }
