@@ -5,7 +5,7 @@ data class Message(
     val senderId: String = "",
     val senderName: String = "",
     val text: String = "",
-    val type: String = "TEXT", // "TEXT", "POLL", "CHECKLIST", "VOICE"
+    val type: String = "TEXT", // "TEXT", "POLL", "CHECKLIST", "VOICE", "IMAGE"
     val timestamp: Long = 0L,
     // Phase 2 — Step 1 fields (backward compatible with Phase 1 docs)
     val replyToId: String? = null,
@@ -29,7 +29,10 @@ data class Message(
     // Phase 4 — Step 2: Async Voice Notes
     val audioUrl: String? = null,
     val audioDurationMs: Long = 0L,
-    val waveform: List<Float> = emptyList()
+    val waveform: List<Float> = emptyList(),
+    // Phase 4 — Step 3: Media Sharing
+    val imageUrl: String? = null,
+    val imageCaption: String? = null
 )
 
 data class VaultItem(
