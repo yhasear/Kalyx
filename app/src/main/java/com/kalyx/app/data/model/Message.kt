@@ -5,7 +5,7 @@ data class Message(
     val senderId: String = "",
     val senderName: String = "",
     val text: String = "",
-    val type: String = "TEXT", // "TEXT", "POLL", "CHECKLIST"
+    val type: String = "TEXT", // "TEXT", "POLL", "CHECKLIST", "VOICE"
     val timestamp: Long = 0L,
     // Phase 2 — Step 1 fields (backward compatible with Phase 1 docs)
     val replyToId: String? = null,
@@ -25,10 +25,11 @@ data class Message(
     val pinned: Boolean = false,
     // Phase 3 — Step 3: Read Receipts & Disappearing Messages
     val readBy: List<String> = emptyList(),
-    val expiresAt: Long? = null
+    val expiresAt: Long? = null,
+    // Phase 4 — Step 2: Async Voice Notes
     val audioUrl: String? = null,
     val audioDurationMs: Long = 0L,
-    val waveform: List<Float> = emptyList(),
+    val waveform: List<Float> = emptyList()
 )
 
 data class VaultItem(
