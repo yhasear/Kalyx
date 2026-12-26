@@ -9,12 +9,14 @@ import com.kalyx.app.data.model.Message
 import com.kalyx.app.data.model.User
 import com.kalyx.app.data.repository.AuthRepository
 import com.kalyx.app.data.repository.ChatRepository
+import com.kalyx.app.data.repository.CloudinaryUploader
 import com.kalyx.app.data.repository.LiveModeRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.io.File
 
 data class ChatUiState(
     val currentUser: User? = null,
@@ -40,7 +42,10 @@ data class ChatUiState(
     val searchQuery: String = "",
     // Phase 3 — Step 3: Disappearing Messages
     val disappearDurationMs: Long? = null,
-    val showTimerSheet: Boolean = false
+    val showTimerSheet: Boolean = false,
+    // Phase 4 — Steps 2 & 3: Voice Notes & Media Uploads
+    val isUploadingMedia: Boolean = false,
+    val mediaError: String? = null
 )
 
 class ChatViewModel(
@@ -50,7 +55,8 @@ class ChatViewModel(
     private val peerUsername: String = "",
     private val authRepo: AuthRepository = AuthRepository(),
     private val chatRepo: ChatRepository = ChatRepository(),
-    private val liveRepo: LiveModeRepository = LiveModeRepository()
+    private val liveRepo: LiveModeRepository = LiveModeRepository(),
+    private val uploader: CloudinaryUploader = CloudinaryUploader()
 ) : ViewModel() {
 
     private val db = FirebaseFirestore.getInstance()
@@ -182,6 +188,83 @@ class ChatViewModel(
 
     fun setDisappearDuration(durationMs: Long?) = _uiState.update {
         it.copy(disappearDurationMs = durationMs)
+    }
+
+    fun clearMediaError() = _uiState.update {
+        it.copy(mediaError = null)
+    }
+
+    // Phase 4 — Step 2: Async Voice Notes
+    fun sendVoiceNote(file: File, durationMs: Long, waveform: List<Float>) {
+        val sender = _uiState.value.currentUser ?: run {
+            file.delete()
+            return
+        }
+        val duration = _uiState.value.disappearDurationMs
+        viewModelScope.launch {
+            _uiState.update { it.copy(isUploadingMedia = true, mediaError = null) }
+            try {
+                val upload = uploader.uploadFile(
+                    file = file,
+                    resourceType = "video",
+                    mimeType = "audio/mp4"
+                )
+                upload.onSuccess { url ->
+                    chatRepo.sendVoiceNote(
+                        chatId = chatId,
+                        sender = sender,
+                        peerUid = peerUid,
+                        audioUrl = url,
+                        durationMs = durationMs,
+                        waveform = waveform,
+                        disappearDurationMs = duration
+                    )
+                }.onFailure { err ->
+                    _uiState.update {
+                        it.copy(mediaError = err.message ?: "Failed to upload voice note")
+                    }
+                }
+            } finally {
+                file.delete()
+                _uiState.update { it.copy(isUploadingMedia = false) }
+            }
+        }
+    }
+
+    // Phase 4 — Step 3: Media Sharing (Images)
+    fun sendImage(file: File, caption: String? = null) {
+        val sender = _uiState.value.currentUser ?: run {
+            file.delete()
+            return
+        }
+        val duration = _uiState.value.disappearDurationMs
+        viewModelScope.launch {
+            _uiState.update { it.copy(isUploadingMedia = true, mediaError = null) }
+            try {
+                val upload = uploader.uploadFile(
+                    file = file,
+                    resourceType = "image",
+                    mimeType = "image/jpeg"
+                )
+                upload.onSuccess { url ->
+                    chatRepo.sendImage(
+                        chatId = chatId,
+                        sender = sender,
+                        peerUid = peerUid,
+                        imageUrl = url,
+                        caption = caption,
+                        disappearDurationMs = duration
+                    )
+                }.onFailure { err ->
+                    _uiState.update {
+                        it.copy(mediaError = err.message ?: "Failed to upload photo")
+                    }
+                }
+            } finally {
+                file.delete()
+                _uiState.update { it.copy(isUploadingMedia = false) }
+            }
+        }
     }
 
     fun selectMessage(msg: Message) = _uiState.update {
