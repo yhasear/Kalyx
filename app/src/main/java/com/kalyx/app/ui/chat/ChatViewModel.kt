@@ -2,6 +2,7 @@ package com.kalyx.app.ui.chat
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.google.firebase.firestore.FirebaseFirestore
 import com.kalyx.app.data.model.LiveDraft
 import com.kalyx.app.data.model.Message
 import com.kalyx.app.data.model.User
@@ -31,7 +32,10 @@ data class ChatUiState(
     val threadParent: Message? = null,
     val expandedThreadIds: Set<String> = emptySet(),
     // Phase 2 — Step 3: Rich Editorial Utility Cards
-    val showUtilitySheet: Boolean = false
+    val showUtilitySheet: Boolean = false,
+    // Phase 3 — Step 2: In-Chat Search
+    val isSearchOpen: Boolean = false,
+    val searchQuery: String = ""
 )
 
 class ChatViewModel(
@@ -41,6 +45,8 @@ class ChatViewModel(
     private val chatRepo: ChatRepository = ChatRepository(),
     private val liveRepo: LiveModeRepository = LiveModeRepository()
 ) : ViewModel() {
+
+    private val db = FirebaseFirestore.getInstance()
 
     private val _uiState = MutableStateFlow(ChatUiState())
     val uiState: StateFlow<ChatUiState> = _uiState.asStateFlow()
@@ -106,6 +112,27 @@ class ChatViewModel(
                 draft = if (next) currentText else ""
             )
         }
+    }
+
+    // Phase 3 — Step 2: In-Chat Search & Pinned Messages
+    fun toggleSearch() {
+        _uiState.update {
+            val next = !it.isSearchOpen
+            it.copy(isSearchOpen = next, searchQuery = if (next) it.searchQuery else "")
+        }
+    }
+
+    fun onSearchQueryChange(query: String) {
+        _uiState.update { it.copy(searchQuery = query) }
+    }
+
+    fun togglePinMessage(msg: Message) {
+        if (chatId.isBlank() || msg.id.isBlank()) return
+        db.collection("chats")
+            .document(chatId)
+            .collection("messages")
+            .document(msg.id)
+            .update("pinned", !msg.pinned)
     }
 
     fun selectMessage(msg: Message) = _uiState.update {
