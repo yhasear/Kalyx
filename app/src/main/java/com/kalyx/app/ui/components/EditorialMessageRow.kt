@@ -15,6 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Reply
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.SubdirectoryArrowRight
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -51,6 +52,8 @@ fun EditorialMessageRow(
     editedAt: Long? = null,
     deleted: Boolean = false,
     isBookmarked: Boolean = false,
+    isRead: Boolean = false,
+    hasExpiry: Boolean = false,
     onSwipeReply: () -> Unit = {},
     onSwipeThread: (() -> Unit)? = null,
     onLongPress: () -> Unit = {},
@@ -204,12 +207,30 @@ fun EditorialMessageRow(
                                 style = KalyxMono.Timestamp.copy(color = TextMuted)
                             )
                         }
+                        if (hasExpiry && !deleted) {
+                            Icon(
+                                imageVector = Icons.Rounded.Timer,
+                                contentDescription = "Disappearing message",
+                                tint = TextMuted,
+                                modifier = Modifier.size(12.dp)
+                            )
+                        }
                         if (isBookmarked && !deleted) {
                             Icon(
                                 imageVector = Icons.Rounded.Bookmark,
                                 contentDescription = "Saved in Vault",
                                 tint = CyanPulse,
                                 modifier = Modifier.size(12.dp)
+                            )
+                        }
+                        if (isSelf && !isLiveDraft && !deleted) {
+                            Text(
+                                text = if (isRead) "READ" else "SENT",
+                                style = KalyxMono.Timestamp.copy(
+                                    color = if (isRead) CyanPulse else TextMuted,
+                                    fontSize = 10.sp,
+                                    fontWeight = if (isRead) FontWeight.Medium else FontWeight.Normal
+                                )
                             )
                         }
                     }
