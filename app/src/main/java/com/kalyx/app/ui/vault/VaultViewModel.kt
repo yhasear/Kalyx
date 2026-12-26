@@ -1,24 +1,25 @@
 package com.kalyx.app.ui.vault
 
 import androidx.lifecycle.ViewModel
+import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
+import com.kalyx.app.data.model.VaultBookmark
 import com.kalyx.app.data.model.VaultFilter
-import com.kalyx.app.data.model.VaultItem
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
 data class VaultUiState(
-    val items: List<VaultItem> = emptyList(),
+    val items: List<VaultBookmark> = emptyList(),
     val selectedFilter: VaultFilter = VaultFilter.ALL,
     val isLoading: Boolean = true,
     val error: String? = null
 ) {
-    val filteredItems: List<VaultItem>
+    val filteredItems: List<VaultBookmark>
         get() = items.filter { it.matches(selectedFilter) }
 }
 
@@ -57,7 +58,13 @@ class VaultViewModel : ViewModel() {
                 }
 
                 val list = snapshot?.documents?.map { doc ->
-                    VaultItem(
+                    val savedAtMs = when (val raw = doc.get("savedAt")) {
+                        is Timestamp -> raw.toDate().time
+                        is Number -> raw.toLong()
+                        else -> 0L
+                    }
+
+                    VaultBookmark(
                         id = doc.id,
                         chatId = doc.getString("chatId").orEmpty(),
                         messageId = doc.getString("messageId").orEmpty(),
@@ -68,7 +75,7 @@ class VaultViewModel : ViewModel() {
                         senderName = doc.getString("senderName").orEmpty(),
                         type = doc.getString("type") ?: "TEXT",
                         text = doc.getString("text").orEmpty(),
-                        savedAt = doc.getTimestamp("savedAt")
+                        savedAt = savedAtMs
                     )
                 }.orEmpty()
 
