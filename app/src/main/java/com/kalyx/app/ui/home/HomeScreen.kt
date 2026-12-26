@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.*
@@ -28,6 +29,7 @@ import com.kalyx.app.ui.theme.*
 @Composable
 fun HomeScreen(
     onOpenChat: (chatId: String, peerUid: String, peerName: String, peerUsername: String) -> Unit,
+    onOpenVault: () -> Unit,
     onSignedOut: () -> Unit,
     vm: HomeViewModel = viewModel()
 ) {
@@ -79,6 +81,13 @@ fun HomeScreen(
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onOpenVault) {
+                        Icon(
+                            imageVector = Icons.Rounded.Bookmarks,
+                            contentDescription = "Vault",
+                            tint = TextSecondary
+                        )
+                    }
                     IconButton(onClick = { showPrivacySheet = true }) {
                         Icon(
                             imageVector = Icons.Rounded.Shield,
