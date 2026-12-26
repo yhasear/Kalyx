@@ -65,4 +65,6 @@ dependencies {
     implementation("io.getstream:stream-webrtc-android:1.3.8")
     // Phase 4 — Steps 2 & 3: Cloudinary unsigned uploads
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // Phase 4 — Step 3: Async image loading
+    implementation("io.coil-kt:coil-compose:2.7.0")
 }
