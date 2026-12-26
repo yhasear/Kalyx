@@ -1,5 +1,9 @@
 package com.kalyx.app.ui.chat
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -15,22 +19,27 @@ import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.kalyx.app.data.repository.LiveAudioManager
 import com.kalyx.app.ui.components.DisappearingTimerSheet
 import com.kalyx.app.ui.components.EditorialMessageRow
 import com.kalyx.app.ui.components.EditorialUtilityCard
 import com.kalyx.app.ui.components.InChatSearchBar
+import com.kalyx.app.ui.components.LiveAudioBar
 import com.kalyx.app.ui.components.LivePulseIndicator
 import com.kalyx.app.ui.components.MessageActionSheet
 import com.kalyx.app.ui.components.PinnedMessageBar
@@ -69,6 +78,39 @@ fun ChatScreen(
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
     val peerIsLive = state.peerLiveDraft.active && state.peerLiveDraft.draft.isNotBlank()
+
+    // Phase 4 — Step 1: WebRTC Live Audio Manager + Runtime Mic Permission
+    val context = LocalContext.current
+    val audioManager = remember(chatId) {
+        LiveAudioManager(
+            context = context.applicationContext,
+            chatId = chatId,
+            currentUid = vm.currentUid,
+            currentName = state.currentUser?.displayName ?: "You"
+        )
+    }
+    DisposableEffect(audioManager) {
+        onDispose { audioManager.release() }
+    }
+    val audioState by audioManager.state.collectAsState()
+
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) audioManager.startOrJoin()
+    }
+
+    val startLiveAudio: () -> Unit = {
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            audioManager.startOrJoin()
+        } else {
+            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
 
     // Group messages into top-level timeline & inline sub-threads
     val allRootMessages = remember(state.messages) {
@@ -154,15 +196,19 @@ fun ChatScreen(
                                 )
                                 LivePulseIndicator(
                                     color = when {
+                                        audioState.active || audioState.peerActive -> CyanPulse
                                         peerIsLive -> CyanPulse
                                         state.isPeerOnline -> EmeraldOnline
                                         else -> TextMuted
                                     },
-                                    isPulsing = peerIsLive || state.isPeerOnline,
+                                    isPulsing = audioState.active || audioState.peerActive || peerIsLive || state.isPeerOnline,
                                     size = 5.dp
                                 )
                             }
                             val statusText = when {
+                                audioState.active && audioState.isConnected -> "live audio connected"
+                                audioState.active -> "connecting live audio…"
+                                audioState.peerActive -> "live audio active"
                                 peerIsLive -> "typing live…"
                                 state.isPeerOnline -> "online"
                                 state.peerLastSeen > 0L -> formatLastSeen(state.peerLastSeen)
@@ -172,7 +218,7 @@ fun ChatScreen(
                                 text = statusText,
                                 style = KalyxMono.Handle.copy(
                                     color = when {
-                                        peerIsLive -> CyanPulse
+                                        audioState.active || audioState.peerActive || peerIsLive -> CyanPulse
                                         state.isPeerOnline -> EmeraldOnline
                                         else -> TextMuted
                                     }
@@ -197,6 +243,19 @@ fun ChatScreen(
                                 imageVector = Icons.Rounded.Timer,
                                 contentDescription = "Disappearing messages",
                                 tint = if (state.disappearDurationMs != null) CyanPulse else TextSecondary
+                            )
+                        }
+
+                        // Live Audio (WebRTC walkie-talkie) toggle
+                        IconButton(
+                            onClick = {
+                                if (audioState.active) audioManager.stop() else startLiveAudio()
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.GraphicEq,
+                                contentDescription = "Live Audio",
+                                tint = if (audioState.active || audioState.peerActive) CyanPulse else TextSecondary
                             )
                         }
 
@@ -231,6 +290,16 @@ fun ChatScreen(
                         }
                     }
                     HorizontalDivider(color = HairlineBorder, thickness = HairlineStrokeWidth)
+
+                    // Live Audio Waveform Control Pill
+                    LiveAudioBar(
+                        audioState = audioState,
+                        peerName = peerName,
+                        onJoin = startLiveAudio,
+                        onToggleMute = audioManager::toggleMute,
+                        onToggleSpeaker = audioManager::toggleSpeaker,
+                        onEnd = audioManager::stop
+                    )
 
                     InChatSearchBar(
                         visible = state.isSearchOpen,
