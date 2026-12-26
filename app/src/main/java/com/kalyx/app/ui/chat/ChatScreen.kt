@@ -16,6 +16,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -26,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.kalyx.app.ui.components.DisappearingTimerSheet
 import com.kalyx.app.ui.components.EditorialMessageRow
 import com.kalyx.app.ui.components.EditorialUtilityCard
 import com.kalyx.app.ui.components.InChatSearchBar
@@ -164,6 +166,15 @@ fun ChatScreen(
                                 imageVector = Icons.Rounded.Search,
                                 contentDescription = "Search chat",
                                 tint = if (state.isSearchOpen) CyanPulse else TextSecondary
+                            )
+                        }
+
+                        // Disappearing messages timer toggle
+                        IconButton(onClick = vm::openTimerSheet) {
+                            Icon(
+                                imageVector = Icons.Rounded.Timer,
+                                contentDescription = "Disappearing messages",
+                                tint = if (state.disappearDurationMs != null) CyanPulse else TextSecondary
                             )
                         }
 
@@ -404,6 +415,8 @@ fun ChatScreen(
                         editedAt = msg.editedAt,
                         deleted = msg.deleted,
                         isBookmarked = state.bookmarkedIds.contains(msg.id),
+                        isRead = msg.readBy.contains(peerUid),
+                        hasExpiry = msg.expiresAt != null,
                         onSwipeReply = { vm.startReply(msg) },
                         onSwipeThread = { vm.startThreadReply(msg) },
                         onLongPress = { vm.selectMessage(msg) },
@@ -462,6 +475,15 @@ fun ChatScreen(
             onDismiss = vm::dismissUtilitySheet,
             onCreatePoll = vm::sendPoll,
             onCreateChecklist = vm::sendChecklist
+        )
+    }
+
+    // Disappearing messages timer sheet
+    if (state.showTimerSheet) {
+        DisappearingTimerSheet(
+            currentDurationMs = state.disappearDurationMs,
+            onSelect = vm::setDisappearDuration,
+            onDismiss = vm::dismissTimerSheet
         )
     }
 }
