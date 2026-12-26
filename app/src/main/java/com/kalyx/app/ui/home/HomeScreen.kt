@@ -20,8 +20,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.google.firebase.database.DataSnapshot
+import com.google.firebase.database.DatabaseError
+import com.google.firebase.database.FirebaseDatabase
+import com.google.firebase.database.ValueEventListener
 import com.kalyx.app.MainActivity
 import com.kalyx.app.data.local.PrivacyPrefs
+import com.kalyx.app.ui.components.BentoLiveAudioPill
 import com.kalyx.app.ui.components.BentoTile
 import com.kalyx.app.ui.components.PrivacySettingsSheet
 import com.kalyx.app.ui.theme.*
@@ -146,25 +151,60 @@ fun HomeScreen(
                             GridItemSpan(if (index == 0) 2 else 1)
                         }
                     ) { index, item ->
+                        val chatId = item.conversation.id
                         val isLive = item.liveDraft.active && item.liveDraft.draft.isNotBlank()
-                        BentoTile(
-                            displayName = item.peerName,
-                            username = item.peerUsername,
-                            preview = if (isLive) item.liveDraft.draft else item.conversation.lastMessage,
-                            timestamp = item.conversation.updatedAt,
-                            unreadCount = item.unreadCount,
-                            isOnline = item.isOnline,
-                            isLiveDraft = isLive,
-                            isFeatured = index == 0,
-                            onClick = {
-                                onOpenChat(
-                                    item.conversation.id,
-                                    item.peerUid,
-                                    item.peerName,
-                                    item.peerUsername
+                        var isLiveAudioActive by remember(chatId) { mutableStateOf(false) }
+
+                        DisposableEffect(chatId) {
+                            val ref = FirebaseDatabase.getInstance()
+                                .getReference("live_audio")
+                                .child(chatId)
+                                .child("active")
+                            val listener = object : ValueEventListener {
+                                override fun onDataChange(snapshot: DataSnapshot) {
+                                    isLiveAudioActive = snapshot.getValue(Boolean::class.java) == true
+                                }
+
+                                override fun onCancelled(error: DatabaseError) = Unit
+                            }
+                            ref.addValueEventListener(listener)
+                            onDispose { ref.removeEventListener(listener) }
+                        }
+
+                        Box {
+                            BentoTile(
+                                displayName = item.peerName,
+                                username = item.peerUsername,
+                                preview = if (isLiveAudioActive) {
+                                    "Live Audio active"
+                                } else if (isLive) {
+                                    item.liveDraft.draft
+                                } else {
+                                    item.conversation.lastMessage
+                                },
+                                timestamp = item.conversation.updatedAt,
+                                unreadCount = item.unreadCount,
+                                isOnline = item.isOnline,
+                                isLiveDraft = isLive || isLiveAudioActive,
+                                isFeatured = index == 0,
+                                onClick = {
+                                    onOpenChat(
+                                        chatId,
+                                        item.peerUid,
+                                        item.peerName,
+                                        item.peerUsername
+                                    )
+                                }
+                            )
+
+                            if (isLiveAudioActive) {
+                                BentoLiveAudioPill(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(10.dp)
                                 )
                             }
-                        )
+                        }
                     }
                 }
             }
