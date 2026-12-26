@@ -47,7 +47,7 @@ class VaultViewModel : ViewModel() {
         registration?.remove()
         registration = db.collection("users")
             .document(uid)
-            .collection("bookmarks")
+            .collection("vault")
             .orderBy("savedAt", Query.Direction.DESCENDING)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
@@ -93,7 +93,7 @@ class VaultViewModel : ViewModel() {
         val uid = auth.currentUser?.uid ?: return
         db.collection("users")
             .document(uid)
-            .collection("bookmarks")
+            .collection("vault")
             .document(bookmarkId)
             .delete()
     }
