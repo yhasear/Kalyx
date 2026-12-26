@@ -2,6 +2,7 @@ package com.kalyx.app.ui.chat
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.kalyx.app.data.model.LiveDraft
 import com.kalyx.app.data.model.Message
@@ -35,7 +36,10 @@ data class ChatUiState(
     val showUtilitySheet: Boolean = false,
     // Phase 3 — Step 2: In-Chat Search
     val isSearchOpen: Boolean = false,
-    val searchQuery: String = ""
+    val searchQuery: String = "",
+    // Phase 3 — Step 3: Disappearing Messages
+    val disappearDurationMs: Long? = null,
+    val showTimerSheet: Boolean = false
 )
 
 class ChatViewModel(
@@ -68,9 +72,13 @@ class ChatViewModel(
         }
         viewModelScope.launch {
             chatRepo.observeMessages(chatId).collect { list ->
-                _uiState.update { it.copy(messages = list) }
+                val now = System.currentTimeMillis()
+                // Hide expired disappearing messages client-side (zero Cloud Functions)
+                val visible = list.filter { it.expiresAt == null || it.expiresAt > now }
+                _uiState.update { it.copy(messages = visible) }
                 if (currentUid.isNotBlank()) {
                     chatRepo.clearUnread(chatId, currentUid)
+                    markMessagesAsRead(visible)
                 }
             }
         }
@@ -128,11 +136,44 @@ class ChatViewModel(
 
     fun togglePinMessage(msg: Message) {
         if (chatId.isBlank() || msg.id.isBlank()) return
-        db.collection("chats")
+        db.collection("conversations")
             .document(chatId)
             .collection("messages")
             .document(msg.id)
             .update("pinned", !msg.pinned)
+    }
+
+    // Phase 3 — Step 3: Read Receipts & Disappearing Messages
+    private fun markMessagesAsRead(messages: List<Message>) {
+        if (chatId.isBlank() || currentUid.isBlank()) return
+        val unreadIncoming = messages.filter { msg ->
+            msg.id.isNotBlank() &&
+                msg.senderId != currentUid &&
+                !msg.deleted &&
+                !msg.readBy.contains(currentUid)
+        }
+        if (unreadIncoming.isEmpty()) return
+
+        val batch = db.batch()
+        val messagesRef = db.collection("conversations")
+            .document(chatId)
+            .collection("messages")
+        unreadIncoming.forEach { msg ->
+            batch.update(messagesRef.document(msg.id), "readBy", FieldValue.arrayUnion(currentUid))
+        }
+        batch.commit()
+    }
+
+    fun openTimerSheet() = _uiState.update {
+        it.copy(showTimerSheet = true)
+    }
+
+    fun dismissTimerSheet() = _uiState.update {
+        it.copy(showTimerSheet = false)
+    }
+
+    fun setDisappearDuration(durationMs: Long?) = _uiState.update {
+        it.copy(disappearDurationMs = durationMs)
     }
 
     fun selectMessage(msg: Message) = _uiState.update {
