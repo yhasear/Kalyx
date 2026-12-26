@@ -281,6 +281,7 @@ class ChatViewModel(
         val editing = _uiState.value.editingMessage
         val replying = _uiState.value.replyingTo
         val threadRoot = _uiState.value.threadParent
+        val durationMs = _uiState.value.disappearDurationMs
 
         viewModelScope.launch {
             _uiState.update {
@@ -310,7 +311,8 @@ class ChatViewModel(
                     peerUid = peerUid,
                     text = text,
                     replyTo = replying,
-                    parentThreadId = threadRoot?.id
+                    parentThreadId = threadRoot?.id,
+                    disappearDurationMs = durationMs
                 )
             }
 
