@@ -46,6 +46,8 @@ data class ChatUiState(
 class ChatViewModel(
     private val chatId: String,
     private val peerUid: String,
+    private val peerName: String = "",
+    private val peerUsername: String = "",
     private val authRepo: AuthRepository = AuthRepository(),
     private val chatRepo: ChatRepository = ChatRepository(),
     private val liveRepo: LiveModeRepository = LiveModeRepository()
@@ -268,7 +270,15 @@ class ChatViewModel(
         if (currentUid.isBlank()) return
         val saved = _uiState.value.bookmarkedIds.contains(msg.id)
         viewModelScope.launch {
-            chatRepo.toggleBookmark(currentUid, chatId, msg, saved)
+            chatRepo.toggleBookmark(
+                uid = currentUid,
+                chatId = chatId,
+                peerUid = peerUid,
+                peerName = peerName,
+                peerUsername = peerUsername,
+                message = msg,
+                currentlySaved = saved
+            )
         }
     }
 
