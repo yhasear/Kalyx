@@ -95,11 +95,13 @@ class ChatRepository(
         peerUid: String,
         text: String,
         replyTo: Message? = null,
-        parentThreadId: String? = null
+        parentThreadId: String? = null,
+        disappearDurationMs: Long? = null
     ): Result<Unit> = runCatching {
         val trimmed = text.trim()
         require(trimmed.isNotEmpty())
         val now = System.currentTimeMillis()
+        val expiresAt = disappearDurationMs?.let { now + it }
         val chatRef = firestore.collection("conversations").document(chatId)
         val msgRef = chatRef.collection("messages").document()
 
@@ -113,7 +115,9 @@ class ChatRepository(
             replyToId = replyTo?.id,
             replyToSender = replyTo?.senderName,
             replyToPreview = replyTo?.text?.take(80),
-            parentThreadId = parentThreadId
+            parentThreadId = parentThreadId,
+            readBy = listOf(sender.uid),
+            expiresAt = expiresAt
         )
 
         val preview = if (parentThreadId != null) "↳ $trimmed" else trimmed
@@ -154,7 +158,8 @@ class ChatRepository(
             text = cleanQuestion,
             type = "POLL",
             timestamp = now,
-            pollOptions = cleanOptions
+            pollOptions = cleanOptions,
+            readBy = listOf(sender.uid)
         )
 
         val batch = firestore.batch()
@@ -209,7 +214,8 @@ class ChatRepository(
             text = cleanTitle,
             type = "CHECKLIST",
             timestamp = now,
-            checklistItems = cleanItems
+            checklistItems = cleanItems,
+            readBy = listOf(sender.uid)
         )
 
         val batch = firestore.batch()
