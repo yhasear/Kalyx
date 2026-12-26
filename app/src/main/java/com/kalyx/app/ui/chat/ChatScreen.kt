@@ -55,7 +55,12 @@ fun ChatScreen(
         factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                return ChatViewModel(chatId = chatId, peerUid = peerUid) as T
+                return ChatViewModel(
+                    chatId = chatId,
+                    peerUid = peerUid,
+                    peerName = peerName,
+                    peerUsername = peerUsername
+                ) as T
             }
         }
     )
