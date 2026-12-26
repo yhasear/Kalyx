@@ -449,6 +449,7 @@ fun ChatScreen(
             onReact = { emoji -> vm.toggleReaction(msg, emoji) },
             onReply = { vm.startReply(msg) },
             onReplyInThread = { vm.startThreadReply(msg) },
+            onTogglePin = { vm.togglePinMessage(msg) },
             onEdit = { vm.startEdit(msg) },
             onToggleBookmark = { vm.toggleBookmark(msg) },
             onDeleteForBoth = { vm.deleteForBoth(msg) }
