@@ -3,12 +3,12 @@ package com.kalyx.app.data.repository
 import android.content.Context
 import android.media.AudioManager
 import com.google.firebase.database.*
+import com.kalyx.app.data.model.LiveAudioState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import org.webrtc.*
-import com.kalyx.app.data.model.LiveAudioState
 
 class LiveAudioManager(
     private val context: Context,
@@ -34,10 +34,21 @@ class LiveAudioManager(
     private var candidateListener: ChildEventListener? = null
 
     private var isCaller = false
+    private var isRemoteDescriptionSet = false
+    private val pendingRemoteCandidates = mutableListOf<IceCandidate>()
 
     private val iceServers = listOf(
         PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer(),
         PeerConnection.IceServer.builder("stun:stun1.l.google.com:19302").createIceServer()
+        // For 4G mobile data behind carrier NAT, add your free Metered TURN servers here:
+        // PeerConnection.IceServer.builder("turn:a.relay.metered.ca:80")
+        //     .setUsername("YOUR_USERNAME")
+        //     .setPassword("YOUR_PASSWORD")
+        //     .createIceServer(),
+        // PeerConnection.IceServer.builder("turn:a.relay.metered.ca:443?transport=tcp")
+        //     .setUsername("YOUR_USERNAME")
+        //     .setPassword("YOUR_PASSWORD")
+        //     .createIceServer()
     )
 
     init {
@@ -75,9 +86,12 @@ class LiveAudioManager(
     fun startOrJoin() {
         if (_state.value.active) return
 
+        isRemoteDescriptionSet = false
+        pendingRemoteCandidates.clear()
+
         initWebRtc()
         setSpeakerphone(true)
-        _state.update { it.copy(active = true, isMuted = false, isSpeakerOn = true, error = null) }
+        _state.update { it.copy(active = true, isConnected = false, isMuted = false, isSpeakerOn = true, error = null) }
 
         roomRef.get().addOnSuccessListener { snap ->
             val remoteActive = snap.child("active").getValue(Boolean::class.java) == true
@@ -121,6 +135,7 @@ class LiveAudioManager(
 
         val rtcConfig = PeerConnection.RTCConfiguration(iceServers).apply {
             sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
+            continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
         }
 
         peerConnection = factory?.createPeerConnection(rtcConfig, object : PeerConnection.Observer {
@@ -135,12 +150,29 @@ class LiveAudioManager(
             }
 
             override fun onConnectionChange(newState: PeerConnection.PeerConnectionState) {
+                val connected = newState == PeerConnection.PeerConnectionState.CONNECTED
                 _state.update {
-                    it.copy(isConnected = newState == PeerConnection.PeerConnectionState.CONNECTED)
+                    it.copy(
+                        isConnected = connected,
+                        error = if (newState == PeerConnection.PeerConnectionState.FAILED) {
+                            "Connection failed (check network / TURN)."
+                        } else {
+                            it.error
+                        }
+                    )
                 }
             }
 
-            override fun onIceConnectionChange(p0: PeerConnection.IceConnectionState?) = Unit
+            override fun onIceConnectionChange(newState: PeerConnection.IceConnectionState?) {
+                val connected = newState == PeerConnection.IceConnectionState.CONNECTED ||
+                    newState == PeerConnection.IceConnectionState.COMPLETED
+                if (connected) {
+                    _state.update { it.copy(isConnected = true, error = null) }
+                } else if (newState == PeerConnection.IceConnectionState.FAILED) {
+                    _state.update { it.copy(isConnected = false, error = "ICE connection failed.") }
+                }
+            }
+
             override fun onIceConnectionReceivingChange(p0: Boolean) = Unit
             override fun onIceGatheringChange(p0: PeerConnection.IceGatheringState?) = Unit
             override fun onIceCandidatesRemoved(p0: Array<out IceCandidate>?) = Unit
@@ -157,34 +189,62 @@ class LiveAudioManager(
     }
 
     private fun startAsCaller() {
-        roomRef.setValue(
-            mapOf(
-                "active" to true,
-                "callerUid" to currentUid,
-                "callerName" to currentName,
-                "updatedAt" to ServerValue.TIMESTAMP
-            )
+        val roomData = mapOf(
+            "active" to true,
+            "callerUid" to currentUid,
+            "callerName" to currentName,
+            "updatedAt" to ServerValue.TIMESTAMP
         )
-        roomRef.onDisconnect().removeValue()
 
-        val mediaConstraints = MediaConstraints().apply {
-            mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveAudio", "true"))
-        }
+        // Wait for room write to finish before writing offer/candidates so nothing gets wiped
+        roomRef.setValue(roomData).addOnSuccessListener {
+            roomRef.onDisconnect().removeValue()
 
-        peerConnection?.createOffer(object : SimpleSdpObserver() {
-            override fun onCreateSuccess(desc: SessionDescription) {
-                peerConnection?.setLocalDescription(SimpleSdpObserver(), desc)
-                roomRef.child("offer").setValue(mapOf("type" to desc.type.canonicalForm(), "sdp" to desc.description))
+            val mediaConstraints = MediaConstraints().apply {
+                mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveAudio", "true"))
             }
-        }, mediaConstraints)
 
-        // Wait for callee answer
+            peerConnection?.createOffer(object : SimpleSdpObserver() {
+                override fun onCreateSuccess(desc: SessionDescription) {
+                    peerConnection?.setLocalDescription(object : SimpleSdpObserver() {
+                        override fun onSetFailure(error: String?) {
+                            _state.update { it.copy(error = error ?: "Failed to set local offer.") }
+                        }
+                    }, desc)
+                    roomRef.child("offer").setValue(
+                        mapOf("type" to desc.type.canonicalForm(), "sdp" to desc.description)
+                    )
+                }
+
+                override fun onCreateFailure(error: String?) {
+                    _state.update { it.copy(error = error ?: "Failed to create offer.") }
+                }
+            }, mediaConstraints)
+
+            listenForAnswer()
+            listenRemoteCandidates("callee")
+        }.addOnFailureListener { e ->
+            _state.update { it.copy(error = e.localizedMessage ?: "Failed to create audio room.") }
+            stopInternal(clearRemote = false)
+        }
+    }
+
+    private fun listenForAnswer() {
         val listener = object : ValueEventListener {
             override fun onDataChange(snapshot: DataSnapshot) {
                 val sdp = snapshot.child("sdp").getValue(String::class.java) ?: return
-                if (peerConnection?.remoteDescription == null) {
+                if (!isRemoteDescriptionSet) {
                     val answer = SessionDescription(SessionDescription.Type.ANSWER, sdp)
-                    peerConnection?.setRemoteDescription(SimpleSdpObserver(), answer)
+                    peerConnection?.setRemoteDescription(object : SimpleSdpObserver() {
+                        override fun onSetSuccess() {
+                            isRemoteDescriptionSet = true
+                            flushPendingCandidates()
+                        }
+
+                        override fun onSetFailure(error: String?) {
+                            _state.update { it.copy(error = error ?: "Failed to set remote answer.") }
+                        }
+                    }, answer)
                 }
             }
 
@@ -192,29 +252,42 @@ class LiveAudioManager(
         }
         answerListener = listener
         roomRef.child("answer").addValueEventListener(listener)
-
-        listenRemoteCandidates("callee")
     }
 
     private fun joinAsCallee() {
         val listener = object : ValueEventListener {
             override fun onDataChange(snapshot: DataSnapshot) {
                 val sdp = snapshot.child("sdp").getValue(String::class.java) ?: return
-                if (peerConnection?.remoteDescription == null) {
+                if (!isRemoteDescriptionSet) {
                     val offer = SessionDescription(SessionDescription.Type.OFFER, sdp)
                     peerConnection?.setRemoteDescription(object : SimpleSdpObserver() {
                         override fun onSetSuccess() {
+                            isRemoteDescriptionSet = true
+                            flushPendingCandidates()
+
                             val constraints = MediaConstraints().apply {
                                 mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveAudio", "true"))
                             }
                             peerConnection?.createAnswer(object : SimpleSdpObserver() {
                                 override fun onCreateSuccess(desc: SessionDescription) {
-                                    peerConnection?.setLocalDescription(SimpleSdpObserver(), desc)
+                                    peerConnection?.setLocalDescription(object : SimpleSdpObserver() {
+                                        override fun onSetFailure(error: String?) {
+                                            _state.update { it.copy(error = error ?: "Failed to set local answer.") }
+                                        }
+                                    }, desc)
                                     roomRef.child("answer").setValue(
                                         mapOf("type" to desc.type.canonicalForm(), "sdp" to desc.description)
                                     )
                                 }
+
+                                override fun onCreateFailure(error: String?) {
+                                    _state.update { it.copy(error = error ?: "Failed to create answer.") }
+                                }
                             }, constraints)
+                        }
+
+                        override fun onSetFailure(error: String?) {
+                            _state.update { it.copy(error = error ?: "Failed to set remote offer.") }
                         }
                     }, offer)
                 }
@@ -234,7 +307,15 @@ class LiveAudioManager(
                 val sdpMid = snapshot.child("sdpMid").getValue(String::class.java) ?: return
                 val sdpMLineIndex = snapshot.child("sdpMLineIndex").getValue(Long::class.java)?.toInt() ?: return
                 val sdp = snapshot.child("sdp").getValue(String::class.java) ?: return
-                peerConnection?.addIceCandidate(IceCandidate(sdpMid, sdpMLineIndex, sdp))
+                val candidate = IceCandidate(sdpMid, sdpMLineIndex, sdp)
+
+                if (isRemoteDescriptionSet) {
+                    peerConnection?.addIceCandidate(candidate)
+                } else {
+                    synchronized(pendingRemoteCandidates) {
+                        pendingRemoteCandidates.add(candidate)
+                    }
+                }
             }
 
             override fun onChildChanged(p0: DataSnapshot, p1: String?) = Unit
@@ -244,6 +325,15 @@ class LiveAudioManager(
         }
         candidateListener = listener
         roomRef.child("candidates").child(remoteRole).addChildEventListener(listener)
+    }
+
+    private fun flushPendingCandidates() {
+        val toAdd = synchronized(pendingRemoteCandidates) {
+            val copy = pendingRemoteCandidates.toList()
+            pendingRemoteCandidates.clear()
+            copy
+        }
+        toAdd.forEach { peerConnection?.addIceCandidate(it) }
     }
 
     fun toggleMute() {
@@ -278,6 +368,9 @@ class LiveAudioManager(
         offerListener = null
         answerListener = null
         candidateListener = null
+
+        isRemoteDescriptionSet = false
+        synchronized(pendingRemoteCandidates) { pendingRemoteCandidates.clear() }
 
         localAudioTrack?.dispose()
         audioSource?.dispose()
