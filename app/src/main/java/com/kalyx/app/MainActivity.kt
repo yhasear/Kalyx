@@ -9,6 +9,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.fragment.app.FragmentActivity
 import com.kalyx.app.data.local.PrivacyPrefs
+import com.kalyx.app.data.repository.AuthRepository
+import com.kalyx.app.data.repository.LiveModeRepository
 import com.kalyx.app.navigation.KalyxNavGraph
 import com.kalyx.app.ui.security.AppLockScreen
 import com.kalyx.app.ui.theme.KalyxTheme
@@ -17,6 +19,9 @@ import com.kalyx.app.util.BiometricHelper
 class MainActivity : FragmentActivity() {
 
     private lateinit var privacyPrefs: PrivacyPrefs
+    private val authRepo = AuthRepository()
+    private val liveRepo = LiveModeRepository()
+
     private var isLocked by mutableStateOf(false)
     private var lockError by mutableStateOf<String?>(null)
     private var didLeaveApp = false
@@ -49,13 +54,17 @@ class MainActivity : FragmentActivity() {
 
     override fun onStop() {
         super.onStop()
-        if (privacyPrefs.appLockEnabled && !isChangingConfigurations) {
-            didLeaveApp = true
+        if (!isChangingConfigurations) {
+            authRepo.currentUser?.uid?.let { liveRepo.setOffline(it) }
+            if (privacyPrefs.appLockEnabled) {
+                didLeaveApp = true
+            }
         }
     }
 
     override fun onStart() {
         super.onStart()
+        authRepo.currentUser?.uid?.let { liveRepo.setOnline(it) }
         if (privacyPrefs.appLockEnabled && didLeaveApp) {
             didLeaveApp = false
             isLocked = true
