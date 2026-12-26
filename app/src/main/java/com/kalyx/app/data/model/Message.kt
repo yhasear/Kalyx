@@ -26,6 +26,9 @@ data class Message(
     // Phase 3 — Step 3: Read Receipts & Disappearing Messages
     val readBy: List<String> = emptyList(),
     val expiresAt: Long? = null
+    val audioUrl: String? = null,
+    val audioDurationMs: Long = 0L,
+    val waveform: List<Float> = emptyList(),
 )
 
 data class VaultItem(
