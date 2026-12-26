@@ -21,7 +21,11 @@ data class Message(
     val pollVotes: Map<String, List<String>> = emptyMap(), // optionIndexString -> list of uids
     val checklistItems: List<String> = emptyList(),
     val checklistDone: Map<String, Boolean> = emptyMap(), // itemIndexString -> checked
-    val pinned: Boolean = false
+    // Phase 3 — Step 2: Pinned Messages
+    val pinned: Boolean = false,
+    // Phase 3 — Step 3: Read Receipts & Disappearing Messages
+    val readBy: List<String> = emptyList(),
+    val expiresAt: Long? = null
 )
 
 data class VaultItem(
