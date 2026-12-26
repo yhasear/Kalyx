@@ -15,6 +15,7 @@ import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -27,11 +28,14 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.kalyx.app.ui.components.EditorialMessageRow
 import com.kalyx.app.ui.components.EditorialUtilityCard
+import com.kalyx.app.ui.components.InChatSearchBar
 import com.kalyx.app.ui.components.LivePulseIndicator
 import com.kalyx.app.ui.components.MessageActionSheet
+import com.kalyx.app.ui.components.PinnedMessageBar
 import com.kalyx.app.ui.components.ThreadBranchSection
 import com.kalyx.app.ui.components.UtilityCardSheet
 import com.kalyx.app.ui.theme.*
+import kotlinx.coroutines.launch
 
 @Composable
 fun ChatScreen(
@@ -53,10 +57,11 @@ fun ChatScreen(
 
     val state by vm.uiState.collectAsState()
     val listState = rememberLazyListState()
+    val coroutineScope = rememberCoroutineScope()
     val peerIsLive = state.peerLiveDraft.active && state.peerLiveDraft.draft.isNotBlank()
 
     // Group messages into top-level timeline & inline sub-threads
-    val rootMessages = remember(state.messages) {
+    val allRootMessages = remember(state.messages) {
         state.messages.filter { it.parentThreadId == null }
     }
     val threadsByRoot = remember(state.messages) {
@@ -65,11 +70,31 @@ fun ChatScreen(
             .groupBy { it.parentThreadId!! }
     }
 
-    // Auto-scroll to latest root message or live stream
-    LaunchedEffect(rootMessages.size, peerIsLive) {
-        val total = rootMessages.size + if (peerIsLive) 1 else 0
-        if (total > 0) {
-            listState.animateScrollToItem(total - 1)
+    // Client-side search filtering (zero extra Firestore reads)
+    val rootMessages = remember(allRootMessages, state.searchQuery) {
+        val q = state.searchQuery.trim()
+        if (q.isEmpty()) {
+            allRootMessages
+        } else {
+            allRootMessages.filter { msg ->
+                !msg.deleted && msg.text.contains(q, ignoreCase = true)
+            }
+        }
+    }
+
+    // Pinned messages banner state
+    val pinnedMessages = remember(state.messages) {
+        state.messages.filter { it.pinned && !it.deleted }
+    }
+    val latestPinned = pinnedMessages.lastOrNull()
+
+    // Auto-scroll to latest root message or live stream (skip while searching)
+    LaunchedEffect(rootMessages.size, peerIsLive, state.isSearchOpen) {
+        if (!state.isSearchOpen) {
+            val total = rootMessages.size + if (peerIsLive) 1 else 0
+            if (total > 0) {
+                listState.animateScrollToItem(total - 1)
+            }
         }
     }
 
@@ -133,6 +158,15 @@ fun ChatScreen(
                             )
                         }
 
+                        // In-chat search toggle
+                        IconButton(onClick = vm::toggleSearch) {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = "Search chat",
+                                tint = if (state.isSearchOpen) CyanPulse else TextSecondary
+                            )
+                        }
+
                         // Live Mode Keystroke Streaming Toggle
                         Surface(
                             color = livePillBg,
@@ -164,6 +198,32 @@ fun ChatScreen(
                         }
                     }
                     HorizontalDivider(color = HairlineBorder, thickness = HairlineStrokeWidth)
+
+                    InChatSearchBar(
+                        visible = state.isSearchOpen,
+                        query = state.searchQuery,
+                        resultCount = rootMessages.size,
+                        onQueryChange = vm::onSearchQueryChange,
+                        onClose = vm::toggleSearch
+                    )
+
+                    if (latestPinned != null && !state.isSearchOpen) {
+                        PinnedMessageBar(
+                            senderLabel = if (latestPinned.senderId == vm.currentUid) "You" else peerName,
+                            previewText = latestPinned.text,
+                            pinnedCount = pinnedMessages.size,
+                            onClick = {
+                                val targetRootId = latestPinned.parentThreadId ?: latestPinned.id
+                                val targetIndex = allRootMessages.indexOfFirst { it.id == targetRootId }
+                                if (targetIndex >= 0) {
+                                    coroutineScope.launch {
+                                        listState.animateScrollToItem(targetIndex)
+                                    }
+                                }
+                            },
+                            onUnpin = { vm.togglePinMessage(latestPinned) }
+                        )
+                    }
                 }
             }
         },
@@ -363,7 +423,7 @@ fun ChatScreen(
                 )
             }
 
-            if (peerIsLive) {
+            if (peerIsLive && !state.isSearchOpen) {
                 item(key = "peer_live_draft") {
                     EditorialMessageRow(
                         senderName = peerName,
