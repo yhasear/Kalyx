@@ -22,6 +22,7 @@ data class ChatUiState(
     val inputText: String = "",
     val isLiveModeEnabled: Boolean = false,
     val isPeerOnline: Boolean = false,
+    val peerLastSeen: Long = 0L,
     val peerLiveDraft: LiveDraft = LiveDraft(),
     val isSending: Boolean = false,
     // Phase 2 — Step 1: Message Interactions & Control
@@ -84,8 +85,13 @@ class ChatViewModel(
         }
         if (peerUid.isNotBlank()) {
             viewModelScope.launch {
-                liveRepo.observePresence(peerUid).collect { online ->
-                    _uiState.update { it.copy(isPeerOnline = online) }
+                liveRepo.observePresenceStatus(peerUid).collect { status ->
+                    _uiState.update {
+                        it.copy(
+                            isPeerOnline = status.online,
+                            peerLastSeen = status.lastSeen
+                        )
+                    }
                 }
             }
             viewModelScope.launch {
