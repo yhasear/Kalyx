@@ -50,6 +50,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
+import com.kalyx.app.data.local.LinkPreviewFetcher
 import com.kalyx.app.data.local.MediaHelper
 import com.kalyx.app.data.local.VoiceRecorder
 import com.kalyx.app.data.repository.LiveAudioSession
@@ -58,6 +59,7 @@ import com.kalyx.app.ui.components.EditorialMessageRow
 import com.kalyx.app.ui.components.EditorialUtilityCard
 import com.kalyx.app.ui.components.ImageMessageCard
 import com.kalyx.app.ui.components.InChatSearchBar
+import com.kalyx.app.ui.components.LinkPreviewCard
 import com.kalyx.app.ui.components.LiveAudioBar
 import com.kalyx.app.ui.components.LivePulseIndicator
 import com.kalyx.app.ui.components.MessageActionSheet
@@ -811,6 +813,16 @@ fun ChatScreen(
                             onLongPress = { vm.selectMessage(msg) },
                             onReactionTap = { emoji -> vm.toggleReaction(msg, emoji) }
                         )
+
+                        val firstUrl = remember(msg.id, msg.text, msg.deleted) {
+                            if (msg.deleted) null else LinkPreviewFetcher.extractFirstUrl(msg.text)
+                        }
+                        if (firstUrl != null) {
+                            LinkPreviewCard(
+                                url = firstUrl,
+                                isSelf = msg.senderId == vm.currentUid
+                            )
+                        }
                     }
                 }
 
