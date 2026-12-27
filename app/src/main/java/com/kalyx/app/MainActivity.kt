@@ -1,14 +1,23 @@
 package com.kalyx.app
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import com.kalyx.app.data.local.PrivacyPrefs
+import com.kalyx.app.data.notifications.KalyxMessagingService
+import com.kalyx.app.data.notifications.KalyxNotificationHelper
 import com.kalyx.app.data.repository.AuthRepository
 import com.kalyx.app.data.repository.LiveModeRepository
 import com.kalyx.app.navigation.KalyxNavGraph
@@ -30,12 +39,31 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         privacyPrefs = PrivacyPrefs(this)
 
+        KalyxNotificationHelper.createChannels(this)
+        KalyxMessagingService.syncCurrentToken()
+
         applyScreenshotProtection(privacyPrefs.blockScreenshots)
         isLocked = privacyPrefs.appLockEnabled
 
         enableEdgeToEdge()
         setContent {
             KalyxTheme {
+                val notificationPermissionLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.RequestPermission()
+                ) { /* User allowed or denied; FCM token sync works either way */ }
+
+                LaunchedEffect(isLocked) {
+                    if (!isLocked && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        val granted = ContextCompat.checkSelfPermission(
+                            this@MainActivity,
+                            Manifest.permission.POST_NOTIFICATIONS
+                        ) == PackageManager.PERMISSION_GRANTED
+                        if (!granted) {
+                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                    }
+                }
+
                 if (isLocked) {
                     AppLockScreen(
                         errorText = lockError,
@@ -64,7 +92,10 @@ class MainActivity : FragmentActivity() {
 
     override fun onStart() {
         super.onStart()
-        authRepo.currentUser?.uid?.let { liveRepo.setOnline(it) }
+        authRepo.currentUser?.uid?.let {
+            liveRepo.setOnline(it)
+            KalyxMessagingService.syncCurrentToken()
+        }
         if (privacyPrefs.appLockEnabled && didLeaveApp) {
             didLeaveApp = false
             isLocked = true
