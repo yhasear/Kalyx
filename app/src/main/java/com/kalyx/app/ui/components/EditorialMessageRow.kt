@@ -27,6 +27,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -73,8 +74,11 @@ fun EditorialMessageRow(
         isLiveDraft -> EditorialBarLive
         deleted -> TextMuted.copy(alpha = 0.4f)
         isSelf -> EditorialBarSelf
-        else -> EditorialBarPeer
+        else -> CyanPulse
     }
+
+    val horizontalAlign = if (isSelf) Alignment.End else Alignment.Start
+    val textAlign = if (isSelf) TextAlign.End else TextAlign.Start
 
     Box(
         modifier = modifier.fillMaxWidth()
@@ -105,7 +109,7 @@ fun EditorialMessageRow(
             )
         }
 
-        Row(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .offset { IntOffset(animatedOffset.roundToInt(), 0) }
@@ -147,173 +151,209 @@ fun EditorialMessageRow(
                     } else Modifier
                 )
                 .padding(
-                    top = if (showHeader) 14.dp else 3.dp,
+                    top = if (showHeader) 16.dp else 4.dp,
                     bottom = 2.dp
-                )
-                .height(IntrinsicSize.Min)
+                ),
+            contentAlignment = if (isSelf) Alignment.CenterEnd else Alignment.CenterStart
         ) {
-            // 2dp Editorial Vertical Accent Bar
-            Box(
+            Row(
                 modifier = Modifier
-                    .width(2.dp)
-                    .fillMaxHeight()
-                    .background(barColor)
-            )
-
-            Spacer(modifier = Modifier.width(12.dp))
-
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(vertical = 1.dp)
+                    .widthIn(max = 290.dp)
+                    .height(IntrinsicSize.Min),
+                horizontalArrangement = if (isSelf) Arrangement.End else Arrangement.Start,
+                verticalAlignment = Alignment.Top
             ) {
-                if (showHeader) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.padding(bottom = 3.dp)
+                // Left Cyan hairline for Peer messages
+                if (!isSelf) {
+                    Box(
+                        modifier = Modifier
+                            .width(2.dp)
+                            .fillMaxHeight()
+                            .background(barColor)
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                }
+
+                Column(
+                    horizontalAlignment = horizontalAlign,
+                    modifier = Modifier.padding(vertical = 1.dp)
+                ) {
+                    if (showHeader) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            modifier = Modifier.padding(bottom = 3.dp)
+                        ) {
+                            if (isSelf && !isLiveDraft && !deleted) {
+                                Text(
+                                    text = if (isRead) "READ" else "SENT",
+                                    style = KalyxMono.Timestamp.copy(
+                                        color = if (isRead) CyanPulse else TextMuted,
+                                        fontSize = 10.sp,
+                                        fontWeight = if (isRead) FontWeight.Medium else FontWeight.Normal
+                                    )
+                                )
+                            }
+                            if (isBookmarked && !deleted) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Bookmark,
+                                    contentDescription = "Saved in Vault",
+                                    tint = CyanPulse,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                            }
+                            if (hasExpiry && !deleted) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Timer,
+                                    contentDescription = "Disappearing message",
+                                    tint = TextMuted,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                            }
+                            if (editedAt != null && !deleted) {
+                                Text(
+                                    text = "edited",
+                                    style = KalyxMono.Timestamp.copy(color = TextMuted)
+                                )
+                            }
+                            if (isLiveDraft) {
+                                Surface(
+                                    color = CyanPulseMuted,
+                                    shape = KalyxShapes.extraSmall
+                                ) {
+                                    Text(
+                                        text = "LIVE",
+                                        style = KalyxMono.LiveBadge,
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                    )
+                                }
+                            } else {
+                                Text(
+                                    text = formatEditorialTime(timestamp),
+                                    style = KalyxMono.Timestamp
+                                )
+                            }
+                            Text(
+                                text = if (isSelf) "YOU" else senderName.uppercase(),
+                                style = KalyxMono.LiveBadge.copy(
+                                    color = when {
+                                        isLiveDraft -> CyanPulse
+                                        isSelf -> ElectricIndigo
+                                        else -> CyanPulse.copy(alpha = 0.9f)
+                                    },
+                                    fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = 0.8.sp
+                                )
+                            )
+                        }
+                    }
+
+                    // Inline quote-reply reference
+                    if (!deleted && !replyToPreview.isNullOrBlank()) {
+                        Row(
+                            modifier = Modifier
+                                .padding(bottom = 5.dp)
+                                .height(IntrinsicSize.Min),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (!isSelf) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(2.dp)
+                                        .fillMaxHeight()
+                                        .background(TextMuted.copy(alpha = 0.6f))
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                            }
+                            Text(
+                                text = "${replyToSender ?: "Message"}: $replyToPreview",
+                                style = KalyxTypography.bodyMedium.copy(
+                                    color = TextSecondary,
+                                    fontSize = 12.sp,
+                                    textAlign = textAlign
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (isSelf) {
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .width(2.dp)
+                                        .fillMaxHeight()
+                                        .background(TextMuted.copy(alpha = 0.6f))
+                                )
+                            }
+                        }
+                    }
+
+                    AnimatedVisibility(
+                        visible = true,
+                        enter = fadeIn(KalyxMotion.smoothSpring())
                     ) {
                         Text(
-                            text = if (isSelf) "You" else senderName,
-                            style = KalyxTypography.labelMedium.copy(
+                            text = when {
+                                deleted -> "Message deleted"
+                                isLiveDraft -> "$text▍"
+                                else -> text
+                            },
+                            textAlign = textAlign,
+                            style = KalyxTypography.bodyLarge.copy(
                                 color = when {
-                                    isLiveDraft -> CyanPulse
-                                    isSelf -> ElectricIndigo
+                                    deleted -> TextMuted
+                                    isLiveDraft -> CyanPulse.copy(alpha = 0.92f)
                                     else -> TextPrimary
                                 },
-                                fontWeight = FontWeight.SemiBold
+                                fontStyle = if (deleted) FontStyle.Italic else FontStyle.Normal
                             )
                         )
-                        if (isLiveDraft) {
-                            Surface(
-                                color = CyanPulseMuted,
-                                shape = KalyxShapes.extraSmall
-                            ) {
-                                Text(
-                                    text = "LIVE",
-                                    style = KalyxMono.LiveBadge,
-                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
-                                )
-                            }
-                        } else {
-                            Text(
-                                text = formatEditorialTime(timestamp),
-                                style = KalyxMono.Timestamp
-                            )
-                        }
-                        if (editedAt != null && !deleted) {
-                            Text(
-                                text = "edited",
-                                style = KalyxMono.Timestamp.copy(color = TextMuted)
-                            )
-                        }
-                        if (hasExpiry && !deleted) {
-                            Icon(
-                                imageVector = Icons.Rounded.Timer,
-                                contentDescription = "Disappearing message",
-                                tint = TextMuted,
-                                modifier = Modifier.size(12.dp)
-                            )
-                        }
-                        if (isBookmarked && !deleted) {
-                            Icon(
-                                imageVector = Icons.Rounded.Bookmark,
-                                contentDescription = "Saved in Vault",
-                                tint = CyanPulse,
-                                modifier = Modifier.size(12.dp)
-                            )
-                        }
-                        if (isSelf && !isLiveDraft && !deleted) {
-                            Text(
-                                text = if (isRead) "READ" else "SENT",
-                                style = KalyxMono.Timestamp.copy(
-                                    color = if (isRead) CyanPulse else TextMuted,
-                                    fontSize = 10.sp,
-                                    fontWeight = if (isRead) FontWeight.Medium else FontWeight.Normal
-                                )
-                            )
-                        }
                     }
-                }
 
-                // Inline quote-reply reference
-                if (!deleted && !replyToPreview.isNullOrBlank()) {
-                    Row(
-                        modifier = Modifier
-                            .padding(bottom = 5.dp)
-                            .height(IntrinsicSize.Min),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .width(2.dp)
-                                .fillMaxHeight()
-                                .background(TextMuted.copy(alpha = 0.6f))
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "${replyToSender ?: "Message"}: $replyToPreview",
-                            style = KalyxTypography.bodyMedium.copy(
-                                color = TextSecondary,
-                                fontSize = 12.sp
+                    // Reaction pills aligned to sender's rail
+                    val nonEmptyReactions = reactions.filter { it.value.isNotEmpty() }
+                    if (!deleted && nonEmptyReactions.isNotEmpty()) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(
+                                space = 6.dp,
+                                alignment = if (isSelf) Alignment.End else Alignment.Start
                             ),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-
-                AnimatedVisibility(
-                    visible = true,
-                    enter = fadeIn(KalyxMotion.smoothSpring())
-                ) {
-                    Text(
-                        text = when {
-                            deleted -> "Message deleted"
-                            isLiveDraft -> "$text▍"
-                            else -> text
-                        },
-                        style = KalyxTypography.bodyLarge.copy(
-                            color = when {
-                                deleted -> TextMuted
-                                isLiveDraft -> CyanPulse.copy(alpha = 0.92f)
-                                else -> TextPrimary
-                            },
-                            fontStyle = if (deleted) FontStyle.Italic else FontStyle.Normal
-                        )
-                    )
-                }
-
-                // Reaction pills
-                val nonEmptyReactions = reactions.filter { it.value.isNotEmpty() }
-                if (!deleted && nonEmptyReactions.isNotEmpty()) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.padding(top = 6.dp)
-                    ) {
-                        nonEmptyReactions.forEach { (emoji, uids) ->
-                            val mine = uids.contains(currentUid)
-                            Surface(
-                                color = if (mine) ElectricIndigoMuted else SurfaceGraphite,
-                                shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(
-                                    HairlineStrokeWidth,
-                                    if (mine) ElectricIndigo else HairlineBorder
-                                ),
-                                modifier = Modifier.clickable { onReactionTap(emoji) }
-                            ) {
-                                Text(
-                                    text = "$emoji ${uids.size}",
-                                    style = KalyxMono.Timestamp.copy(
-                                        color = if (mine) TextPrimary else TextSecondary,
-                                        fontSize = 11.sp
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.padding(top = 6.dp)
+                        ) {
+                            nonEmptyReactions.forEach { (emoji, uids) ->
+                                val mine = uids.contains(currentUid)
+                                Surface(
+                                    color = if (mine) ElectricIndigoMuted else SurfaceGraphite,
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(
+                                        HairlineStrokeWidth,
+                                        if (mine) ElectricIndigo else HairlineBorder
                                     ),
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                                )
+                                    modifier = Modifier.clickable { onReactionTap(emoji) }
+                                ) {
+                                    Text(
+                                        text = "$emoji ${uids.size}",
+                                        style = KalyxMono.Timestamp.copy(
+                                            color = if (mine) TextPrimary else TextSecondary,
+                                            fontSize = 11.sp
+                                        ),
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                    )
+                                }
                             }
                         }
                     }
+                }
+
+                // Right Electric Indigo hairline for Self messages
+                if (isSelf) {
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Box(
+                        modifier = Modifier
+                            .width(2.dp)
+                            .fillMaxHeight()
+                            .background(barColor)
+                    )
                 }
             }
         }
