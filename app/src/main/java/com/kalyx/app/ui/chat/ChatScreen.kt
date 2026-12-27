@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -50,6 +51,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
+import com.kalyx.app.data.crypto.KalyxE2EE
 import com.kalyx.app.data.local.LinkPreviewFetcher
 import com.kalyx.app.data.local.MediaHelper
 import com.kalyx.app.data.local.VoiceRecorder
@@ -64,6 +66,7 @@ import com.kalyx.app.ui.components.LiveAudioBar
 import com.kalyx.app.ui.components.LivePulseIndicator
 import com.kalyx.app.ui.components.MessageActionSheet
 import com.kalyx.app.ui.components.PinnedMessageBar
+import com.kalyx.app.ui.components.SafetyNumberSheet
 import com.kalyx.app.ui.components.ThreadBranchSection
 import com.kalyx.app.ui.components.UtilityCardSheet
 import com.kalyx.app.ui.components.VoiceNoteCard
@@ -82,12 +85,15 @@ fun ChatScreen(
     peerUsername: String,
     onBack: () -> Unit
 ) {
+    val context = LocalContext.current
+
     val vm: ChatViewModel = viewModel(
         key = chatId,
         factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 return ChatViewModel(
+                    appContext = context.applicationContext,
                     chatId = chatId,
                     peerUid = peerUid,
                     peerName = peerName,
@@ -101,8 +107,6 @@ fun ChatScreen(
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
     val peerIsLive = state.peerLiveDraft.active && state.peerLiveDraft.draft.isNotBlank()
-
-    val context = LocalContext.current
 
     // App-wide Live Audio session so leaving ChatScreen doesn't drop the call
     val audioManager = remember(chatId) {
@@ -177,6 +181,20 @@ fun ChatScreen(
     // Channel Deck sheet & Quick Composer tray
     var showChannelDeck by remember { mutableStateOf(false) }
     var showQuickTray by remember { mutableStateOf(false) }
+
+    // Phase 5 — Step 1: E2EE Safety Number state
+    var showSafetySheet by remember { mutableStateOf(false) }
+    val myPublicKey = remember(context) { KalyxE2EE.getOrCreatePublicKeyBase64(context) }
+    val safetyNumber = remember(myPublicKey, state.peerPublicKey) {
+        if (state.peerPublicKey.isNotBlank()) {
+            KalyxE2EE.computeSafetyNumber(myPublicKey, state.peerPublicKey)
+        } else ""
+    }
+    var isPeerVerified by remember(peerUid, safetyNumber) {
+        mutableStateOf(
+            safetyNumber.isNotBlank() && KalyxE2EE.isPeerVerified(context, peerUid, safetyNumber)
+        )
+    }
 
     // Group messages into top-level timeline & inline sub-threads
     val allRootMessages = remember(state.messages) {
@@ -900,6 +918,19 @@ fun ChatScreen(
                         }
                     }
                 }
+
+                ChannelDeckRow(
+                    icon = Icons.Rounded.VerifiedUser,
+                    title = "Encryption",
+                    subtitle = when {
+                        safetyNumber.isBlank() -> "Waiting for peer key…"
+                        isPeerVerified -> "Verified · End-to-end encrypted"
+                        else -> "Tap to verify safety number"
+                    }
+                ) {
+                    showChannelDeck = false
+                    if (safetyNumber.isNotBlank()) showSafetySheet = true
+                }
             }
         }
     }
@@ -1007,6 +1038,20 @@ fun ChatScreen(
             currentDurationMs = state.disappearDurationMs,
             onSelect = vm::setDisappearDuration,
             onDismiss = vm::dismissTimerSheet
+        )
+    }
+
+    // Phase 5 — Step 1: Safety Number Verification Sheet
+    if (showSafetySheet && safetyNumber.isNotBlank()) {
+        SafetyNumberSheet(
+            peerName = peerName,
+            safetyNumber = safetyNumber,
+            isVerified = isPeerVerified,
+            onToggleVerified = { verified ->
+                KalyxE2EE.setPeerVerified(context, peerUid, safetyNumber, verified)
+                isPeerVerified = verified
+            },
+            onDismiss = { showSafetySheet = false }
         )
     }
 }
