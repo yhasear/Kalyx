@@ -37,8 +37,8 @@ fun LiveAudioBar(
     if (!audioState.active && !audioState.peerActive) return
 
     Surface(
-        color = CyanPulseMuted,
-        border = BorderStroke(HairlineStrokeWidth, CyanPulse.copy(alpha = 0.65f)),
+        color = SignalCoralSoft,
+        border = BorderStroke(HairlineStrokeWidth, SignalCoralBorder),
         shape = RoundedCornerShape(14.dp),
         modifier = modifier
             .fillMaxWidth()
@@ -49,7 +49,7 @@ fun LiveAudioBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            CyanWaveformBars(isActive = audioState.active && !audioState.isMuted)
+            CoralWaveformBars(isActive = audioState.active && !audioState.isMuted)
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -58,7 +58,7 @@ fun LiveAudioBar(
                         audioState.active -> "LIVE AUDIO · Connecting…"
                         else -> "$peerName started Live Audio"
                     },
-                    style = KalyxMono.LiveBadge.copy(color = CyanPulse),
+                    style = KalyxMono.LiveBadge.copy(color = SignalCoral),
                     maxLines = 1
                 )
                 Text(
@@ -78,14 +78,14 @@ fun LiveAudioBar(
                     modifier = Modifier
                         .size(34.dp)
                         .background(
-                            if (audioState.isMuted) SurfaceGraphite else CyanPulse.copy(alpha = 0.16f),
+                            if (audioState.isMuted) CardSlate else SignalCoralSoft,
                             CircleShape
                         )
                 ) {
                     Icon(
                         imageVector = if (audioState.isMuted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
                         contentDescription = "Mute",
-                        tint = if (audioState.isMuted) TextMuted else CyanPulse,
+                        tint = if (audioState.isMuted) CardMutedText else SignalCoral,
                         modifier = Modifier.size(16.dp)
                     )
                 }
@@ -94,12 +94,12 @@ fun LiveAudioBar(
                     onClick = onToggleSpeaker,
                     modifier = Modifier
                         .size(34.dp)
-                        .background(SurfaceGraphite, CircleShape)
+                        .background(CardSlate, CircleShape)
                 ) {
                     Icon(
                         imageVector = if (audioState.isSpeakerOn) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff,
                         contentDescription = "Speaker",
-                        tint = if (audioState.isSpeakerOn) TextPrimary else TextMuted,
+                        tint = if (audioState.isSpeakerOn) TextPrimary else CardMutedText,
                         modifier = Modifier.size(16.dp)
                     )
                 }
@@ -119,13 +119,13 @@ fun LiveAudioBar(
                 }
             } else {
                 Surface(
-                    color = CyanPulse,
+                    color = SignalCoral,
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.clickable { onJoin() }
                 ) {
                     Text(
                         text = "JOIN",
-                        style = KalyxMono.LiveBadge.copy(color = ObsidianBackground),
+                        style = KalyxMono.LiveBadge.copy(color = GridBackground),
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                     )
                 }
@@ -137,9 +137,9 @@ fun LiveAudioBar(
 @Composable
 fun BentoLiveAudioPill(modifier: Modifier = Modifier) {
     Surface(
-        color = CyanPulseMuted,
+        color = SignalCoralSoft,
         shape = RoundedCornerShape(8.dp),
-        border = BorderStroke(HairlineStrokeWidth, CyanPulse.copy(alpha = 0.7f)),
+        border = BorderStroke(HairlineStrokeWidth, SignalCoralBorder),
         modifier = modifier
     ) {
         Row(
@@ -150,19 +150,19 @@ fun BentoLiveAudioPill(modifier: Modifier = Modifier) {
             Icon(
                 imageVector = Icons.Rounded.GraphicEq,
                 contentDescription = "Live Audio",
-                tint = CyanPulse,
+                tint = SignalCoral,
                 modifier = Modifier.size(11.dp)
             )
             Text(
                 text = "AUDIO",
-                style = KalyxMono.LiveBadge.copy(color = CyanPulse)
+                style = KalyxMono.LiveBadge.copy(color = SignalCoral)
             )
         }
     }
 }
 
 @Composable
-private fun CyanWaveformBars(isActive: Boolean) {
+private fun CoralWaveformBars(isActive: Boolean) {
     val transition = rememberInfiniteTransition(label = "liveAudioWave")
     val heights = listOf(0.45f, 0.9f, 0.6f, 1.0f).mapIndexed { i, target ->
         if (isActive) {
@@ -192,7 +192,7 @@ private fun CyanWaveformBars(isActive: Boolean) {
                     .width(2.5.dp)
                     .fillMaxHeight(fraction)
                     .clip(RoundedCornerShape(2.dp))
-                    .background(CyanPulse)
+                    .background(SignalCoral)
             )
         }
     }
