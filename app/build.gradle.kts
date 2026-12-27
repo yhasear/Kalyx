@@ -68,4 +68,6 @@ dependencies {
     // Phase 4 — Step 3: Async image loading
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("com.google.firebase:firebase-messaging-ktx")
+    implementation("com.google.firebase:firebase-appcheck-playintegrity")
+    implementation("com.google.firebase:firebase-appcheck-debug")
 }
