@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -36,46 +37,82 @@ fun ImageMessageCard(
     val accent = if (isSelf) ElectricIndigo else CyanPulse
     var showFullscreen by remember { mutableStateOf(false) }
 
-    Column(
+    Box(
+        contentAlignment = if (isSelf) Alignment.CenterEnd else Alignment.CenterStart,
         modifier = modifier
             .fillMaxWidth()
-            .padding(vertical = 6.dp)
+            .padding(vertical = 8.dp)
             .pointerInput(message.id) {
                 detectTapGestures(onLongPress = { onLongPress() })
             }
     ) {
-        Text(
-            text = if (isSelf) "YOU · PHOTO" else "${message.senderName.uppercase()} · PHOTO",
-            style = KalyxMono.LiveBadge.copy(color = accent),
-            modifier = Modifier.padding(bottom = 4.dp)
-        )
-
-        Surface(
-            color = SurfaceCarbon,
-            shape = RoundedCornerShape(14.dp),
-            border = BorderStroke(HairlineStrokeWidth, HairlineBorder),
-            modifier = Modifier.fillMaxWidth()
+        Row(
+            modifier = Modifier
+                .widthIn(max = 290.dp)
+                .height(IntrinsicSize.Min),
+            verticalAlignment = Alignment.Top
         ) {
-            Column {
-                AsyncImage(
-                    model = url,
-                    contentDescription = message.imageCaption ?: "Shared photo",
-                    contentScale = ContentScale.Crop,
+            if (!isSelf) {
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 180.dp, max = 360.dp)
-                        .clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
-                        .clickable { showFullscreen = true }
+                        .width(2.dp)
+                        .fillMaxHeight()
+                        .background(accent)
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+            }
+
+            Column(
+                horizontalAlignment = if (isSelf) Alignment.End else Alignment.Start,
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(
+                    text = if (isSelf) "YOU · PHOTO" else "${message.senderName.uppercase()} · PHOTO",
+                    style = KalyxMono.LiveBadge.copy(color = accent),
+                    modifier = Modifier.padding(bottom = 5.dp)
                 )
 
-                val caption = message.imageCaption
-                if (!caption.isNullOrBlank()) {
-                    Text(
-                        text = caption,
-                        style = KalyxTypography.bodyMedium.copy(color = TextPrimary),
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-                    )
+                Surface(
+                    color = SurfaceCarbon,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(HairlineStrokeWidth, HairlineBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column {
+                        AsyncImage(
+                            model = url,
+                            contentDescription = message.imageCaption ?: "Shared photo",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 180.dp, max = 340.dp)
+                                .clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
+                                .clickable { showFullscreen = true }
+                        )
+
+                        val caption = message.imageCaption
+                        if (!caption.isNullOrBlank()) {
+                            Text(
+                                text = caption,
+                                textAlign = if (isSelf) TextAlign.End else TextAlign.Start,
+                                style = KalyxTypography.bodyMedium.copy(color = TextPrimary),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                            )
+                        }
+                    }
                 }
+            }
+
+            if (isSelf) {
+                Spacer(modifier = Modifier.width(12.dp))
+                Box(
+                    modifier = Modifier
+                        .width(2.dp)
+                        .fillMaxHeight()
+                        .background(accent)
+                )
             }
         }
     }
