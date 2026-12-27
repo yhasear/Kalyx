@@ -1,6 +1,7 @@
 package com.kalyx.app
 
 import android.Manifest
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -15,6 +16,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
+import com.google.firebase.FirebaseApp
+import com.google.firebase.appcheck.FirebaseAppCheck
+import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
+import com.google.firebase.appcheck.playintegrity.PlayIntegrityAppCheckProviderFactory
+import com.kalyx.app.data.local.PinResult
 import com.kalyx.app.data.local.PrivacyPrefs
 import com.kalyx.app.data.notifications.KalyxMessagingService
 import com.kalyx.app.data.notifications.KalyxNotificationHelper
@@ -22,6 +28,7 @@ import com.kalyx.app.data.repository.AuthRepository
 import com.kalyx.app.data.repository.LiveModeRepository
 import com.kalyx.app.navigation.KalyxNavGraph
 import com.kalyx.app.ui.security.AppLockScreen
+import com.kalyx.app.ui.security.DecoyWorkspaceScreen
 import com.kalyx.app.ui.theme.KalyxTheme
 import com.kalyx.app.util.BiometricHelper
 
@@ -32,11 +39,22 @@ class MainActivity : FragmentActivity() {
     private val liveRepo = LiveModeRepository()
 
     private var isLocked by mutableStateOf(false)
+    private var isDecoyMode by mutableStateOf(false)
     private var lockError by mutableStateOf<String?>(null)
     private var didLeaveApp = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        FirebaseApp.initializeApp(this)
+        val isDebuggable = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        val appCheck = FirebaseAppCheck.getInstance()
+        if (isDebuggable) {
+            appCheck.installAppCheckProviderFactory(DebugAppCheckProviderFactory.getInstance())
+        } else {
+            appCheck.installAppCheckProviderFactory(PlayIntegrityAppCheckProviderFactory.getInstance())
+        }
+
         privacyPrefs = PrivacyPrefs(this)
 
         KalyxNotificationHelper.createChannels(this)
@@ -52,8 +70,8 @@ class MainActivity : FragmentActivity() {
                     contract = ActivityResultContracts.RequestPermission()
                 ) { /* User allowed or denied; FCM token sync works either way */ }
 
-                LaunchedEffect(isLocked) {
-                    if (!isLocked && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                LaunchedEffect(isLocked, isDecoyMode) {
+                    if (!isLocked && !isDecoyMode && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                         val granted = ContextCompat.checkSelfPermission(
                             this@MainActivity,
                             Manifest.permission.POST_NOTIFICATIONS
@@ -64,18 +82,32 @@ class MainActivity : FragmentActivity() {
                     }
                 }
 
-                if (isLocked) {
-                    AppLockScreen(
-                        errorText = lockError,
-                        onUnlockClick = { requestUnlock() }
-                    )
-                } else {
-                    KalyxNavGraph()
+                when {
+                    isLocked -> {
+                        AppLockScreen(
+                            errorText = lockError,
+                            hasPinConfigured = privacyPrefs.hasPrimaryPin || privacyPrefs.hasDecoyPin,
+                            onUnlockClick = { requestUnlock() },
+                            onSubmitPin = { handlePinSubmit(it) }
+                        )
+                    }
+                    isDecoyMode -> {
+                        DecoyWorkspaceScreen(
+                            onLockAgain = {
+                                isDecoyMode = false
+                                isLocked = true
+                                lockError = null
+                            }
+                        )
+                    }
+                    else -> {
+                        KalyxNavGraph()
+                    }
                 }
             }
         }
 
-        if (isLocked) {
+        if (isLocked && !privacyPrefs.hasPrimaryPin && !privacyPrefs.hasDecoyPin) {
             requestUnlock()
         }
     }
@@ -98,9 +130,12 @@ class MainActivity : FragmentActivity() {
         }
         if (privacyPrefs.appLockEnabled && didLeaveApp) {
             didLeaveApp = false
+            isDecoyMode = false
             isLocked = true
             lockError = null
-            requestUnlock()
+            if (!privacyPrefs.hasPrimaryPin && !privacyPrefs.hasDecoyPin) {
+                requestUnlock()
+            }
         }
     }
 
@@ -117,7 +152,34 @@ class MainActivity : FragmentActivity() {
         privacyPrefs.appLockEnabled = enabled
         if (!enabled) {
             isLocked = false
+            isDecoyMode = false
             lockError = null
+        }
+    }
+
+    fun setPrimaryPin(pin: String) {
+        privacyPrefs.setPrimaryPin(pin)
+    }
+
+    fun setDecoyPin(pin: String) {
+        privacyPrefs.setDecoyPin(pin)
+    }
+
+    private fun handlePinSubmit(pin: String) {
+        when (privacyPrefs.verifyPin(pin)) {
+            PinResult.PRIMARY -> {
+                isDecoyMode = false
+                isLocked = false
+                lockError = null
+            }
+            PinResult.DECOY -> {
+                isLocked = false
+                isDecoyMode = true
+                lockError = null
+            }
+            PinResult.INVALID -> {
+                lockError = "Incorrect PIN"
+            }
         }
     }
 
@@ -128,6 +190,7 @@ class MainActivity : FragmentActivity() {
             title = "Unlock Kalyx",
             subtitle = "Verify your identity to continue",
             onSuccess = {
+                isDecoyMode = false
                 isLocked = false
                 lockError = null
             },
