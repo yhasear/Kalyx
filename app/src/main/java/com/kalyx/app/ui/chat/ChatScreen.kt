@@ -6,7 +6,12 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -22,9 +27,11 @@ import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DashboardCustomize
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.*
@@ -32,6 +39,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -44,7 +52,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import com.kalyx.app.data.local.MediaHelper
 import com.kalyx.app.data.local.VoiceRecorder
-import com.kalyx.app.data.repository.LiveAudioManager
+import com.kalyx.app.data.repository.LiveAudioSession
 import com.kalyx.app.ui.components.DisappearingTimerSheet
 import com.kalyx.app.ui.components.EditorialMessageRow
 import com.kalyx.app.ui.components.EditorialUtilityCard
@@ -63,6 +71,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatScreen(
     chatId: String,
@@ -93,17 +102,15 @@ fun ChatScreen(
 
     val context = LocalContext.current
 
-    // Phase 4 — Step 1: WebRTC Live Audio Manager + Runtime Mic Permission
+    // App-wide Live Audio session so leaving ChatScreen doesn't drop the call
     val audioManager = remember(chatId) {
-        LiveAudioManager(
-            context = context.applicationContext,
+        LiveAudioSession.getOrCreate(
+            context = context,
             chatId = chatId,
             currentUid = vm.currentUid,
-            currentName = state.currentUser?.displayName ?: "You"
+            currentName = state.currentUser?.displayName ?: "You",
+            peerName = peerName
         )
-    }
-    DisposableEffect(audioManager) {
-        onDispose { audioManager.release() }
     }
     val audioState by audioManager.state.collectAsState()
 
@@ -125,7 +132,7 @@ fun ChatScreen(
         }
     }
 
-    // Phase 4 — Step 2: Async Voice Recorder
+    // Async Voice Recorder
     val voiceRecorder = remember(context) { VoiceRecorder(context.applicationContext) }
     DisposableEffect(voiceRecorder) {
         onDispose { voiceRecorder.cancel() }
@@ -152,7 +159,7 @@ fun ChatScreen(
         }
     }
 
-    // Phase 4 — Step 3: Photo Picker + Caption Preview
+    // Photo Picker + Caption Preview
     var pendingImageUri by remember { mutableStateOf<Uri?>(null) }
     var pendingImageCaption by remember { mutableStateOf("") }
 
@@ -165,6 +172,10 @@ fun ChatScreen(
         }
     }
 
+    // Channel Deck sheet & Quick Composer tray
+    var showChannelDeck by remember { mutableStateOf(false) }
+    var showQuickTray by remember { mutableStateOf(false) }
+
     // Group messages into top-level timeline & inline sub-threads
     val allRootMessages = remember(state.messages) {
         state.messages.filter { it.parentThreadId == null }
@@ -175,7 +186,7 @@ fun ChatScreen(
             .groupBy { it.parentThreadId!! }
     }
 
-    // Client-side search filtering (zero extra Firestore reads)
+    // Client-side search filtering
     val rootMessages = remember(allRootMessages, state.searchQuery) {
         val q = state.searchQuery.trim()
         if (q.isEmpty()) {
@@ -187,19 +198,15 @@ fun ChatScreen(
         }
     }
 
-    // Pinned messages banner state
     val pinnedMessages = remember(state.messages) {
         state.messages.filter { it.pinned && !it.deleted }
     }
     val latestPinned = pinnedMessages.lastOrNull()
 
-    // Auto-scroll to latest root message or live stream (skip while searching)
-    LaunchedEffect(rootMessages.size, peerIsLive, state.isSearchOpen) {
-        if (!state.isSearchOpen) {
-            val total = rootMessages.size + if (peerIsLive) 1 else 0
-            if (total > 0) {
-                listState.animateScrollToItem(total - 1)
-            }
+    // Auto-scroll to latest root message (skip while searching)
+    LaunchedEffect(rootMessages.size, state.isSearchOpen) {
+        if (!state.isSearchOpen && rootMessages.isNotEmpty()) {
+            listState.animateScrollToItem(rootMessages.size - 1)
         }
     }
 
@@ -238,30 +245,38 @@ fun ChatScreen(
                             )
                         }
 
-                        Column(modifier = Modifier.weight(1f)) {
+                        // Tapping peer name opens the Channel Deck
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { showChannelDeck = true }
+                                .padding(horizontal = 6.dp, vertical = 4.dp)
+                        ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(
                                     text = peerName,
-                                    style = KalyxTypography.titleMedium
+                                    style = KalyxTypography.titleMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 LivePulseIndicator(
                                     color = when {
-                                        audioState.active || audioState.peerActive -> CyanPulse
-                                        peerIsLive -> CyanPulse
+                                        audioState.active || audioState.peerActive || peerIsLive -> CyanPulse
                                         state.isPeerOnline -> EmeraldOnline
                                         else -> TextMuted
                                     },
                                     isPulsing = audioState.active || audioState.peerActive || peerIsLive || state.isPeerOnline,
-                                    size = 5.dp
+                                    size = 6.dp
                                 )
                             }
                             val statusText = when {
-                                audioState.active && audioState.isConnected -> "live audio connected"
-                                audioState.active -> "connecting live audio…"
-                                audioState.peerActive -> "live audio active"
+                                audioState.active && audioState.isConnected -> "audio connected"
+                                audioState.active -> "connecting audio…"
+                                audioState.peerActive -> "audio active"
                                 peerIsLive -> "typing live…"
                                 state.isPeerOnline -> "online"
                                 state.peerLastSeen > 0L -> formatLastSeen(state.peerLastSeen)
@@ -281,28 +296,14 @@ fun ChatScreen(
                             )
                         }
 
-                        // In-chat search toggle
-                        IconButton(onClick = vm::toggleSearch) {
-                            Icon(
-                                imageVector = Icons.Rounded.Search,
-                                contentDescription = "Search chat",
-                                tint = if (state.isSearchOpen) CyanPulse else TextSecondary
-                            )
-                        }
-
-                        // Disappearing messages timer toggle
-                        IconButton(onClick = vm::openTimerSheet) {
-                            Icon(
-                                imageVector = Icons.Rounded.Timer,
-                                contentDescription = "Disappearing messages",
-                                tint = if (state.disappearDurationMs != null) CyanPulse else TextSecondary
-                            )
-                        }
-
-                        // Live Audio (WebRTC walkie-talkie) toggle
+                        // Live Audio toggle
                         IconButton(
                             onClick = {
-                                if (audioState.active) audioManager.stop() else startLiveAudio()
+                                if (audioState.active) {
+                                    LiveAudioSession.endCall()
+                                } else {
+                                    startLiveAudio()
+                                }
                             }
                         ) {
                             Icon(
@@ -312,7 +313,7 @@ fun ChatScreen(
                             )
                         }
 
-                        // Live Mode Keystroke Streaming Toggle
+                        // LIVE Keystroke Streaming Toggle
                         Surface(
                             color = livePillBg,
                             shape = KalyxShapes.small,
@@ -351,7 +352,7 @@ fun ChatScreen(
                         onJoin = startLiveAudio,
                         onToggleMute = audioManager::toggleMute,
                         onToggleSpeaker = audioManager::toggleSpeaker,
-                        onEnd = audioManager::stop
+                        onEnd = { LiveAudioSession.endCall() }
                     )
 
                     InChatSearchBar(
@@ -424,6 +425,85 @@ fun ChatScreen(
                                     tint = TextSecondary,
                                     modifier = Modifier.size(14.dp)
                                 )
+                            }
+                        }
+                    }
+
+                    // Live Signal Horizon — real-time keystrokes pinned right above the composer
+                    AnimatedVisibility(
+                        visible = peerIsLive && !state.isSearchOpen,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(CyanPulseMuted.copy(alpha = 0.55f))
+                                .padding(horizontal = 16.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            LivePulseIndicator(
+                                color = CyanPulse,
+                                isPulsing = true,
+                                size = 7.dp
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "${peerName.uppercase()} · LIVE SIGNAL",
+                                    style = KalyxMono.LiveBadge.copy(color = CyanPulse)
+                                )
+                                Text(
+                                    text = state.peerLiveDraft.draft,
+                                    style = KalyxTypography.bodyMedium.copy(color = TextPrimary),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+
+                    // Expandable Quick Action Tray (Photo, Poll/Checklist, Timer)
+                    AnimatedVisibility(
+                        visible = showQuickTray && !isRecording,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(SurfaceCarbon)
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            QuickTrayChip(
+                                icon = Icons.Rounded.Image,
+                                label = "Photo",
+                                tint = CyanPulse,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                showQuickTray = false
+                                photoPickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            }
+                            QuickTrayChip(
+                                icon = Icons.Rounded.DashboardCustomize,
+                                label = "Poll / List",
+                                tint = ElectricIndigo,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                showQuickTray = false
+                                vm.openUtilitySheet()
+                            }
+                            QuickTrayChip(
+                                icon = Icons.Rounded.Timer,
+                                label = if (state.disappearDurationMs != null) "Timer On" else "Timer",
+                                tint = if (state.disappearDurationMs != null) CyanPulse else TextSecondary,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                showQuickTray = false
+                                vm.openTimerSheet()
                             }
                         }
                     }
@@ -573,43 +653,29 @@ fun ChatScreen(
                             }
                         }
                     } else {
+                        // Unified Minimal Composer
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .navigationBarsPadding()
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             IconButton(
-                                onClick = vm::openUtilitySheet,
+                                onClick = { showQuickTray = !showQuickTray },
                                 modifier = Modifier
-                                    .size(42.dp)
-                                    .background(color = SurfaceGraphite, shape = CircleShape)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Add,
-                                    contentDescription = "Create poll or checklist",
-                                    tint = TextPrimary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-
-                            IconButton(
-                                onClick = {
-                                    photoPickerLauncher.launch(
-                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    .size(44.dp)
+                                    .background(
+                                        color = if (showQuickTray) CyanPulseMuted else SurfaceGraphite,
+                                        shape = CircleShape
                                     )
-                                },
-                                modifier = Modifier
-                                    .size(42.dp)
-                                    .background(color = SurfaceGraphite, shape = CircleShape)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Image,
-                                    contentDescription = "Share photo",
-                                    tint = TextSecondary,
-                                    modifier = Modifier.size(19.dp)
+                                    imageVector = if (showQuickTray) Icons.Rounded.Close else Icons.Rounded.Add,
+                                    contentDescription = "More actions",
+                                    tint = if (showQuickTray) CyanPulse else TextPrimary,
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
 
@@ -622,7 +688,7 @@ fun ChatScreen(
                                             state.editingMessage != null -> "Edit message..."
                                             state.threadParent != null -> "Reply in thread..."
                                             state.isLiveModeEnabled -> "Streaming live keystrokes..."
-                                            else -> "Write a message..."
+                                            else -> "Write a signal..."
                                         },
                                         style = KalyxTypography.bodyMedium.copy(
                                             color = if (state.isLiveModeEnabled) CyanPulse.copy(alpha = 0.7f) else TextMuted
@@ -684,7 +750,8 @@ fun ChatScreen(
     ) { padding ->
         LazyColumn(
             state = listState,
-            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
+            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
@@ -758,17 +825,67 @@ fun ChatScreen(
                     onReactionTap = { reply, emoji -> vm.toggleReaction(reply, emoji) }
                 )
             }
+        }
+    }
 
-            if (peerIsLive && !state.isSearchOpen) {
-                item(key = "peer_live_draft") {
-                    EditorialMessageRow(
-                        senderName = peerName,
-                        text = state.peerLiveDraft.draft,
-                        timestamp = state.peerLiveDraft.updatedAt,
-                        isSelf = false,
-                        showHeader = true,
-                        isLiveDraft = true
-                    )
+    // Channel Deck Sheet (opened by tapping the peer name)
+    if (showChannelDeck) {
+        ModalBottomSheet(
+            onDismissRequest = { showChannelDeck = false },
+            containerColor = SurfaceCarbon,
+            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = peerName,
+                    style = KalyxTypography.titleMedium
+                )
+                Text(
+                    text = "@$peerUsername",
+                    style = KalyxMono.Handle.copy(color = TextMuted)
+                )
+
+                HorizontalDivider(color = HairlineBorder, thickness = HairlineStrokeWidth)
+
+                ChannelDeckRow(
+                    icon = Icons.Rounded.Search,
+                    title = "Search messages",
+                    subtitle = "Filter this channel locally"
+                ) {
+                    showChannelDeck = false
+                    if (!state.isSearchOpen) vm.toggleSearch()
+                }
+
+                ChannelDeckRow(
+                    icon = Icons.Rounded.Timer,
+                    title = "Disappearing messages",
+                    subtitle = if (state.disappearDurationMs != null) "Active timer" else "Off"
+                ) {
+                    showChannelDeck = false
+                    vm.openTimerSheet()
+                }
+
+                ChannelDeckRow(
+                    icon = Icons.Rounded.PushPin,
+                    title = "Pinned messages",
+                    subtitle = if (pinnedMessages.isEmpty()) "None pinned" else "${pinnedMessages.size} pinned"
+                ) {
+                    showChannelDeck = false
+                    latestPinned?.let { pinned ->
+                        val targetRootId = pinned.parentThreadId ?: pinned.id
+                        val targetIndex = allRootMessages.indexOfFirst { it.id == targetRootId }
+                        if (targetIndex >= 0) {
+                            coroutineScope.launch {
+                                listState.animateScrollToItem(targetIndex)
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -878,6 +995,79 @@ fun ChatScreen(
             onSelect = vm::setDisappearDuration,
             onDismiss = vm::dismissTimerSheet
         )
+    }
+}
+
+@Composable
+private fun QuickTrayChip(
+    icon: ImageVector,
+    label: String,
+    tint: androidx.compose.ui.graphics.Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Surface(
+        color = SurfaceGraphite,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(HairlineStrokeWidth, HairlineBorder),
+        modifier = modifier.clickable(onClick = onClick)
+    ) {
+        Column(
+            modifier = Modifier.padding(vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = tint,
+                modifier = Modifier.size(20.dp)
+            )
+            Text(
+                text = label,
+                style = KalyxMono.Timestamp.copy(color = TextPrimary)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ChannelDeckRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        color = SurfaceGraphite,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(HairlineStrokeWidth, HairlineBorder),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = title,
+                tint = CyanPulse,
+                modifier = Modifier.size(20.dp)
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = KalyxTypography.bodyLarge.copy(color = TextPrimary)
+                )
+                Text(
+                    text = subtitle,
+                    style = KalyxMono.Timestamp.copy(color = TextMuted)
+                )
+            }
+        }
     }
 }
 
