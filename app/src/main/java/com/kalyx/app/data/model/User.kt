@@ -7,5 +7,6 @@ data class User(
     val email: String = "",
     val accentHex: String = "#6366F1",
     val createdAt: Long = System.currentTimeMillis(),
-    val publicKey: String = ""
+    val publicKey: String = "",
+    val fcmToken: String = ""
 )
