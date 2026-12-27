@@ -7,13 +7,13 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -25,7 +25,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DashboardCustomize
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -40,10 +39,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -61,12 +60,15 @@ import com.kalyx.app.ui.components.EditorialMessageRow
 import com.kalyx.app.ui.components.EditorialUtilityCard
 import com.kalyx.app.ui.components.ImageMessageCard
 import com.kalyx.app.ui.components.InChatSearchBar
+import com.kalyx.app.ui.components.KalyxAvatar
 import com.kalyx.app.ui.components.LinkPreviewCard
 import com.kalyx.app.ui.components.LiveAudioBar
 import com.kalyx.app.ui.components.LivePulseIndicator
+import com.kalyx.app.ui.components.LiveSignalPill
 import com.kalyx.app.ui.components.MessageActionSheet
-import com.kalyx.app.ui.components.PinnedMessageBar
 import com.kalyx.app.ui.components.SafetyNumberSheet
+import com.kalyx.app.ui.components.SignalGridBackground
+import com.kalyx.app.ui.components.SignalPinnedBanner
 import com.kalyx.app.ui.components.ThreadBranchSection
 import com.kalyx.app.ui.components.UtilityCardSheet
 import com.kalyx.app.ui.components.VoiceNoteCard
@@ -182,7 +184,7 @@ fun ChatScreen(
     var showChannelDeck by remember { mutableStateOf(false) }
     var showQuickTray by remember { mutableStateOf(false) }
 
-    // Phase 5 — Step 1: E2EE Safety Number state
+    // E2EE Safety Number state
     var showSafetySheet by remember { mutableStateOf(false) }
     val myPublicKey = remember(context) { KalyxE2EE.getOrCreatePublicKeyBase64(context) }
     val safetyNumber = remember(myPublicKey, state.peerPublicKey) {
@@ -230,23 +232,14 @@ fun ChatScreen(
         }
     }
 
-    val livePillBg by animateColorAsState(
-        targetValue = if (state.isLiveModeEnabled) CyanPulseMuted else SurfaceGraphite,
-        animationSpec = KalyxMotion.snappySpring(),
-        label = "livePillBg"
-    )
-    val livePillBorder by animateColorAsState(
-        targetValue = if (state.isLiveModeEnabled) CyanPulse else HairlineBorder,
-        animationSpec = KalyxMotion.snappySpring(),
-        label = "livePillBorder"
-    )
+    val isLiveHighlighted = state.isLiveModeEnabled || audioState.active || audioState.peerActive || peerIsLive
 
     Scaffold(
-        containerColor = ObsidianBackground,
+        containerColor = GridBackground,
         modifier = Modifier.imePadding(),
         topBar = {
             Surface(
-                color = ObsidianBackground,
+                color = GridBackground,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column {
@@ -265,55 +258,68 @@ fun ChatScreen(
                             )
                         }
 
-                        // Tapping peer name opens the Channel Deck
-                        Column(
+                        // Peer avatar with status dot + name/status (opens Channel Deck)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(10.dp))
                                 .clickable { showChannelDeck = true }
-                                .padding(horizontal = 6.dp, vertical = 4.dp)
+                                .padding(horizontal = 4.dp, vertical = 4.dp)
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
+                            Box {
+                                KalyxAvatar(
+                                    displayName = peerName,
+                                    avatarUrl = "",
+                                    size = 38.dp,
+                                    borderColor = if (isLiveHighlighted) SignalCoralBorder else CardSlateBorder
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .align(Alignment.BottomEnd)
+                                        .background(
+                                            color = when {
+                                                audioState.active || audioState.peerActive || peerIsLive -> SignalCoral
+                                                state.isPeerOnline -> EmeraldOnline
+                                                else -> CardMutedText
+                                            },
+                                            shape = CircleShape
+                                        )
+                                        .border(1.5.dp, GridBackground, CircleShape)
+                                )
+                            }
+
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = peerName,
-                                    style = KalyxTypography.titleMedium,
+                                    style = KalyxTypography.titleMedium.copy(color = TextPrimary),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                LivePulseIndicator(
-                                    color = when {
-                                        audioState.active || audioState.peerActive || peerIsLive -> CyanPulse
-                                        state.isPeerOnline -> EmeraldOnline
-                                        else -> TextMuted
-                                    },
-                                    isPulsing = audioState.active || audioState.peerActive || peerIsLive || state.isPeerOnline,
-                                    size = 6.dp
+                                val statusText = when {
+                                    audioState.active && audioState.isConnected -> "audio connected"
+                                    audioState.active -> "connecting audio…"
+                                    audioState.peerActive -> "audio active"
+                                    peerIsLive -> "typing live…"
+                                    state.isPeerOnline -> "online"
+                                    state.peerLastSeen > 0L -> formatLastSeen(state.peerLastSeen)
+                                    else -> "@$peerUsername"
+                                }
+                                Text(
+                                    text = statusText,
+                                    style = KalyxMono.Handle.copy(
+                                        color = when {
+                                            audioState.active || audioState.peerActive || peerIsLive -> SignalCoral
+                                            state.isPeerOnline -> EmeraldOnline
+                                            else -> CardMutedText
+                                        }
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            val statusText = when {
-                                audioState.active && audioState.isConnected -> "audio connected"
-                                audioState.active -> "connecting audio…"
-                                audioState.peerActive -> "audio active"
-                                peerIsLive -> "typing live…"
-                                state.isPeerOnline -> "online"
-                                state.peerLastSeen > 0L -> formatLastSeen(state.peerLastSeen)
-                                else -> "@$peerUsername"
-                            }
-                            Text(
-                                text = statusText,
-                                style = KalyxMono.Handle.copy(
-                                    color = when {
-                                        audioState.active || audioState.peerActive || peerIsLive -> CyanPulse
-                                        state.isPeerOnline -> EmeraldOnline
-                                        else -> TextMuted
-                                    }
-                                ),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
                         }
 
                         // Live Audio toggle
@@ -329,41 +335,18 @@ fun ChatScreen(
                             Icon(
                                 imageVector = Icons.Rounded.GraphicEq,
                                 contentDescription = "Live Audio",
-                                tint = if (audioState.active || audioState.peerActive) CyanPulse else TextSecondary
+                                tint = if (audioState.active || audioState.peerActive) SignalCoral else TextSecondary
                             )
                         }
 
-                        // LIVE Keystroke Streaming Toggle
-                        Surface(
-                            color = livePillBg,
-                            shape = KalyxShapes.small,
-                            border = BorderStroke(HairlineStrokeWidth, livePillBorder),
-                            modifier = Modifier
-                                .padding(end = 8.dp)
-                                .clickable { vm.toggleLiveMode() }
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Bolt,
-                                    contentDescription = "Live Mode",
-                                    tint = if (state.isLiveModeEnabled) CyanPulse else TextSecondary,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Text(
-                                    text = "LIVE",
-                                    style = KalyxMono.LiveBadge.copy(
-                                        color = if (state.isLiveModeEnabled) CyanPulse else TextSecondary,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                )
-                            }
-                        }
+                        // • LIVE Keystroke Streaming Pill
+                        LiveSignalPill(
+                            isActive = state.isLiveModeEnabled,
+                            onClick = { vm.toggleLiveMode() },
+                            modifier = Modifier.padding(end = 8.dp)
+                        )
                     }
-                    HorizontalDivider(color = HairlineBorder, thickness = HairlineStrokeWidth)
+                    HorizontalDivider(color = GridLineColor, thickness = HairlineStrokeWidth)
 
                     // Live Audio Waveform Control Pill
                     LiveAudioBar(
@@ -384,10 +367,8 @@ fun ChatScreen(
                     )
 
                     if (latestPinned != null && !state.isSearchOpen) {
-                        PinnedMessageBar(
-                            senderLabel = if (latestPinned.senderId == vm.currentUid) "You" else peerName,
-                            previewText = latestPinned.text,
-                            pinnedCount = pinnedMessages.size,
+                        SignalPinnedBanner(
+                            text = latestPinned.text,
                             onClick = {
                                 val targetRootId = latestPinned.parentThreadId ?: latestPinned.id
                                 val targetIndex = allRootMessages.indexOfFirst { it.id == targetRootId }
@@ -397,7 +378,8 @@ fun ChatScreen(
                                     }
                                 }
                             },
-                            onUnpin = { vm.togglePinMessage(latestPinned) }
+                            onDismiss = { vm.togglePinMessage(latestPinned) },
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                         )
                     }
                 }
@@ -405,14 +387,14 @@ fun ChatScreen(
         },
         bottomBar = {
             Surface(
-                color = ObsidianBackground,
+                color = GridBackground,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column {
                     if (state.isUploadingMedia) {
                         LinearProgressIndicator(
-                            color = CyanPulse,
-                            trackColor = SurfaceGraphite,
+                            color = SignalCoral,
+                            trackColor = CardSlate,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(2.dp)
@@ -423,14 +405,14 @@ fun ChatScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(SurfaceCarbon)
+                                .background(CardSlate)
                                 .padding(horizontal = 16.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
                                 text = errorMsg,
-                                style = KalyxMono.Timestamp.copy(color = ErrorRose),
+                                style = KalyxMono.Timestamp.copy(color = SignalCoral),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
@@ -449,7 +431,7 @@ fun ChatScreen(
                         }
                     }
 
-                    // Live Signal Horizon — real-time keystrokes pinned right above the composer
+                    // Live Signal Horizon — real-time keystrokes matched to Signal Coral
                     AnimatedVisibility(
                         visible = peerIsLive && !state.isSearchOpen,
                         enter = expandVertically() + fadeIn(),
@@ -458,20 +440,20 @@ fun ChatScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(CyanPulseMuted.copy(alpha = 0.55f))
+                                .background(SignalCoralSoft)
                                 .padding(horizontal = 16.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             LivePulseIndicator(
-                                color = CyanPulse,
+                                color = SignalCoral,
                                 isPulsing = true,
                                 size = 7.dp
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = "${peerName.uppercase()} · LIVE SIGNAL",
-                                    style = KalyxMono.LiveBadge.copy(color = CyanPulse)
+                                    style = KalyxMono.LiveBadge.copy(color = SignalCoral)
                                 )
                                 Text(
                                     text = state.peerLiveDraft.draft,
@@ -492,14 +474,14 @@ fun ChatScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(SurfaceCarbon)
+                                .background(CardSlate)
                                 .padding(horizontal = 16.dp, vertical = 12.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             QuickTrayChip(
                                 icon = Icons.Rounded.Image,
                                 label = "Photo",
-                                tint = CyanPulse,
+                                tint = SignalCoral,
                                 modifier = Modifier.weight(1f)
                             ) {
                                 showQuickTray = false
@@ -510,7 +492,7 @@ fun ChatScreen(
                             QuickTrayChip(
                                 icon = Icons.Rounded.DashboardCustomize,
                                 label = "Poll / List",
-                                tint = ElectricIndigo,
+                                tint = TextPrimary,
                                 modifier = Modifier.weight(1f)
                             ) {
                                 showQuickTray = false
@@ -519,7 +501,7 @@ fun ChatScreen(
                             QuickTrayChip(
                                 icon = Icons.Rounded.Timer,
                                 label = if (state.disappearDurationMs != null) "Timer On" else "Timer",
-                                tint = if (state.disappearDurationMs != null) CyanPulse else TextSecondary,
+                                tint = if (state.disappearDurationMs != null) SignalCoral else TextSecondary,
                                 modifier = Modifier.weight(1f)
                             ) {
                                 showQuickTray = false
@@ -528,28 +510,24 @@ fun ChatScreen(
                         }
                     }
 
-                    HorizontalDivider(color = HairlineBorder, thickness = HairlineStrokeWidth)
+                    HorizontalDivider(color = GridLineColor, thickness = HairlineStrokeWidth)
 
                     // Inline Reply / Thread / Edit context bar
                     val ctxMsg = state.editingMessage ?: state.threadParent ?: state.replyingTo
                     if (ctxMsg != null && !isRecording) {
-                        val accentColor = when {
-                            state.editingMessage != null || state.threadParent != null -> CyanPulse
-                            else -> ElectricIndigo
-                        }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(SurfaceCarbon)
+                                .background(CardSlate)
                                 .padding(horizontal = 16.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .width(2.dp)
+                                    .width(3.dp)
                                     .height(28.dp)
-                                    .background(accentColor)
+                                    .background(SignalCoral)
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
@@ -558,11 +536,11 @@ fun ChatScreen(
                                         state.threadParent != null -> "Replying in thread · ${ctxMsg.senderName}"
                                         else -> "Replying to ${ctxMsg.senderName}"
                                     },
-                                    style = KalyxMono.Timestamp.copy(color = accentColor)
+                                    style = KalyxMono.Timestamp.copy(color = SignalCoral)
                                 )
                                 Text(
                                     text = ctxMsg.text,
-                                    style = KalyxTypography.bodyMedium,
+                                    style = KalyxTypography.bodyMedium.copy(color = TextSecondary),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -579,7 +557,7 @@ fun ChatScreen(
                                 )
                             }
                         }
-                        HorizontalDivider(color = HairlineBorder, thickness = HairlineStrokeWidth)
+                        HorizontalDivider(color = GridLineColor, thickness = HairlineStrokeWidth)
                     }
 
                     if (isRecording) {
@@ -596,20 +574,20 @@ fun ChatScreen(
                                 onClick = { voiceRecorder.cancel() },
                                 modifier = Modifier
                                     .size(44.dp)
-                                    .background(SurfaceGraphite, CircleShape)
+                                    .background(CardSlate, CircleShape)
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Close,
                                     contentDescription = "Cancel recording",
-                                    tint = ErrorRose,
+                                    tint = SignalCoral,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
 
                             Surface(
-                                color = SurfaceCarbon,
-                                shape = InputBarShape,
-                                border = BorderStroke(HairlineStrokeWidth, CyanPulse.copy(alpha = 0.6f)),
+                                color = CardSlate,
+                                shape = CircleShape,
+                                border = BorderStroke(1.dp, SignalCoralBorder),
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Row(
@@ -620,7 +598,7 @@ fun ChatScreen(
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     LivePulseIndicator(
-                                        color = ErrorRose,
+                                        color = SignalCoral,
                                         isPulsing = true,
                                         size = 7.dp
                                     )
@@ -642,7 +620,7 @@ fun ChatScreen(
                                                     .weight(1f)
                                                     .fillMaxHeight(amp.coerceIn(0.16f, 1f))
                                                     .clip(RoundedCornerShape(2.dp))
-                                                    .background(CyanPulse)
+                                                    .background(SignalCoral)
                                             )
                                         }
                                     }
@@ -662,104 +640,109 @@ fun ChatScreen(
                                 },
                                 modifier = Modifier
                                     .size(48.dp)
-                                    .background(ElectricIndigo, CircleShape)
+                                    .background(SignalCoral, CircleShape)
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Rounded.Send,
                                     contentDescription = "Send voice note",
-                                    tint = TextPrimary,
+                                    tint = GridBackground,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
                         }
                     } else {
-                        // Unified Minimal Composer
-                        Row(
+                        // Pill Composer matching Tactical Grid + Signal Coral mockup
+                        Surface(
+                            color = CardSlate,
+                            shape = CircleShape,
+                            border = BorderStroke(
+                                1.dp,
+                                if (state.isLiveModeEnabled || state.threadParent != null) SignalCoralBorder else CardSlateBorder
+                            ),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .navigationBarsPadding()
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
                         ) {
-                            IconButton(
-                                onClick = { showQuickTray = !showQuickTray },
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
-                                    .size(44.dp)
-                                    .background(
-                                        color = if (showQuickTray) CyanPulseMuted else SurfaceGraphite,
-                                        shape = CircleShape
-                                    )
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
                             ) {
-                                Icon(
-                                    imageVector = if (showQuickTray) Icons.Rounded.Close else Icons.Rounded.Add,
-                                    contentDescription = "More actions",
-                                    tint = if (showQuickTray) CyanPulse else TextPrimary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-
-                            OutlinedTextField(
-                                value = state.inputText,
-                                onValueChange = vm::onInputChange,
-                                placeholder = {
-                                    Text(
-                                        text = when {
-                                            state.editingMessage != null -> "Edit message..."
-                                            state.threadParent != null -> "Reply in thread..."
-                                            state.isLiveModeEnabled -> "Streaming live keystrokes..."
-                                            else -> "Write a signal..."
-                                        },
-                                        style = KalyxTypography.bodyMedium.copy(
-                                            color = if (state.isLiveModeEnabled) CyanPulse.copy(alpha = 0.7f) else TextMuted
+                                Surface(
+                                    shape = CircleShape,
+                                    color = SignalCoralSoft,
+                                    border = BorderStroke(1.dp, SignalCoralBorder),
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .clickable { showQuickTray = !showQuickTray }
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = if (showQuickTray) Icons.Rounded.Close else Icons.Rounded.Add,
+                                            contentDescription = "More actions",
+                                            tint = SignalCoral,
+                                            modifier = Modifier.size(18.dp)
                                         )
-                                    )
-                                },
-                                textStyle = KalyxTypography.bodyLarge,
-                                maxLines = 4,
-                                shape = InputBarShape,
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedContainerColor = SurfaceGraphite,
-                                    unfocusedContainerColor = SurfaceCarbon,
-                                    focusedBorderColor = when {
-                                        state.editingMessage != null ||
-                                            state.threadParent != null ||
-                                            state.isLiveModeEnabled -> CyanPulse
-                                        else -> ElectricIndigo
-                                    },
-                                    unfocusedBorderColor = HairlineBorder,
-                                    cursorColor = if (state.isLiveModeEnabled || state.threadParent != null) CyanPulse else ElectricIndigo
-                                ),
-                                modifier = Modifier.weight(1f)
-                            )
-
-                            if (state.inputText.isNotBlank()) {
-                                IconButton(
-                                    onClick = vm::sendMessage,
-                                    modifier = Modifier
-                                        .size(46.dp)
-                                        .background(color = ElectricIndigo, shape = CircleShape)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.Send,
-                                        contentDescription = if (state.editingMessage != null) "Save edit" else "Send",
-                                        tint = TextPrimary,
-                                        modifier = Modifier.size(20.dp)
-                                    )
+                                    }
                                 }
-                            } else {
-                                IconButton(
-                                    onClick = startVoiceRecording,
-                                    modifier = Modifier
-                                        .size(46.dp)
-                                        .background(color = SurfaceGraphite, shape = CircleShape)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Mic,
-                                        contentDescription = "Record voice note",
-                                        tint = CyanPulse,
-                                        modifier = Modifier.size(20.dp)
-                                    )
+
+                                OutlinedTextField(
+                                    value = state.inputText,
+                                    onValueChange = vm::onInputChange,
+                                    placeholder = {
+                                        Text(
+                                            text = when {
+                                                state.editingMessage != null -> "Edit message..."
+                                                state.threadParent != null -> "Reply in thread..."
+                                                state.isLiveModeEnabled -> "Streaming live keystrokes..."
+                                                else -> "Write a signal..."
+                                            },
+                                            style = KalyxTypography.bodyMedium.copy(
+                                                color = if (state.isLiveModeEnabled) SignalCoral.copy(alpha = 0.75f) else CardMutedText
+                                            )
+                                        )
+                                    },
+                                    textStyle = KalyxTypography.bodyLarge.copy(color = TextPrimary),
+                                    maxLines = 4,
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedContainerColor = Color.Transparent,
+                                        unfocusedContainerColor = Color.Transparent,
+                                        focusedBorderColor = Color.Transparent,
+                                        unfocusedBorderColor = Color.Transparent,
+                                        cursorColor = SignalCoral
+                                    ),
+                                    modifier = Modifier.weight(1f)
+                                )
+
+                                if (state.inputText.isNotBlank()) {
+                                    IconButton(
+                                        onClick = vm::sendMessage,
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .background(SignalCoral, CircleShape)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Rounded.Send,
+                                            contentDescription = if (state.editingMessage != null) "Save edit" else "Send",
+                                            tint = GridBackground,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                } else {
+                                    IconButton(
+                                        onClick = startVoiceRecording,
+                                        modifier = Modifier.size(38.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Mic,
+                                            contentDescription = "Record voice note",
+                                            tint = TextSecondary,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -768,93 +751,97 @@ fun ChatScreen(
             }
         }
     ) { padding ->
-        LazyColumn(
-            state = listState,
-            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+        SignalGridBackground(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            itemsIndexed(
-                items = rootMessages,
-                key = { _, msg -> msg.id }
-            ) { index, msg ->
-                val prev = rootMessages.getOrNull(index - 1)
-                val showHeader = prev == null || prev.senderId != msg.senderId ||
-                    (msg.timestamp - prev.timestamp > 5 * 60 * 1000L)
-                val replies = threadsByRoot[msg.id].orEmpty()
+            LazyColumn(
+                state = listState,
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                itemsIndexed(
+                    items = rootMessages,
+                    key = { _, msg -> msg.id }
+                ) { index, msg ->
+                    val prev = rootMessages.getOrNull(index - 1)
+                    val showHeader = prev == null || prev.senderId != msg.senderId ||
+                        (msg.timestamp - prev.timestamp > 5 * 60 * 1000L)
+                    val replies = threadsByRoot[msg.id].orEmpty()
 
-                when {
-                    !msg.deleted && (msg.type == "POLL" || msg.type == "CHECKLIST") -> {
-                        EditorialUtilityCard(
-                            message = msg,
-                            currentUid = vm.currentUid,
-                            isSelf = msg.senderId == vm.currentUid,
-                            onVotePoll = { idx -> vm.votePoll(msg, idx) },
-                            onToggleChecklist = { idx, done -> vm.toggleChecklistItem(msg, idx, done) },
-                            onLongPress = { vm.selectMessage(msg) }
-                        )
-                    }
-                    !msg.deleted && msg.type == "VOICE" && !msg.audioUrl.isNullOrBlank() -> {
-                        VoiceNoteCard(
-                            message = msg,
-                            isSelf = msg.senderId == vm.currentUid,
-                            onLongPress = { vm.selectMessage(msg) }
-                        )
-                    }
-                    !msg.deleted && msg.type == "IMAGE" && !msg.imageUrl.isNullOrBlank() -> {
-                        ImageMessageCard(
-                            message = msg,
-                            isSelf = msg.senderId == vm.currentUid,
-                            onLongPress = { vm.selectMessage(msg) }
-                        )
-                    }
-                    else -> {
-                        EditorialMessageRow(
-                            senderName = msg.senderName,
-                            text = msg.text,
-                            timestamp = msg.timestamp,
-                            isSelf = msg.senderId == vm.currentUid,
-                            showHeader = showHeader,
-                            replyToSender = msg.replyToSender,
-                            replyToPreview = msg.replyToPreview,
-                            reactions = msg.reactions,
-                            currentUid = vm.currentUid,
-                            editedAt = msg.editedAt,
-                            deleted = msg.deleted,
-                            isBookmarked = state.bookmarkedIds.contains(msg.id),
-                            isRead = msg.readBy.contains(peerUid),
-                            hasExpiry = msg.expiresAt != null,
-                            onSwipeReply = { vm.startReply(msg) },
-                            onSwipeThread = { vm.startThreadReply(msg) },
-                            onLongPress = { vm.selectMessage(msg) },
-                            onReactionTap = { emoji -> vm.toggleReaction(msg, emoji) }
-                        )
-
-                        val firstUrl = remember(msg.id, msg.text, msg.deleted) {
-                            if (msg.deleted) null else LinkPreviewFetcher.extractFirstUrl(msg.text)
-                        }
-                        if (firstUrl != null) {
-                            LinkPreviewCard(
-                                url = firstUrl,
-                                isSelf = msg.senderId == vm.currentUid
+                    when {
+                        !msg.deleted && (msg.type == "POLL" || msg.type == "CHECKLIST") -> {
+                            EditorialUtilityCard(
+                                message = msg,
+                                currentUid = vm.currentUid,
+                                isSelf = msg.senderId == vm.currentUid,
+                                onVotePoll = { idx -> vm.votePoll(msg, idx) },
+                                onToggleChecklist = { idx, done -> vm.toggleChecklistItem(msg, idx, done) },
+                                onLongPress = { vm.selectMessage(msg) }
                             )
                         }
-                    }
-                }
+                        !msg.deleted && msg.type == "VOICE" && !msg.audioUrl.isNullOrBlank() -> {
+                            VoiceNoteCard(
+                                message = msg,
+                                isSelf = msg.senderId == vm.currentUid,
+                                onLongPress = { vm.selectMessage(msg) }
+                            )
+                        }
+                        !msg.deleted && msg.type == "IMAGE" && !msg.imageUrl.isNullOrBlank() -> {
+                            ImageMessageCard(
+                                message = msg,
+                                isSelf = msg.senderId == vm.currentUid,
+                                onLongPress = { vm.selectMessage(msg) }
+                            )
+                        }
+                        else -> {
+                            EditorialMessageRow(
+                                senderName = msg.senderName,
+                                text = msg.text,
+                                timestamp = msg.timestamp,
+                                isSelf = msg.senderId == vm.currentUid,
+                                showHeader = showHeader,
+                                replyToSender = msg.replyToSender,
+                                replyToPreview = msg.replyToPreview,
+                                reactions = msg.reactions,
+                                currentUid = vm.currentUid,
+                                editedAt = msg.editedAt,
+                                deleted = msg.deleted,
+                                isBookmarked = state.bookmarkedIds.contains(msg.id),
+                                isRead = msg.readBy.contains(peerUid),
+                                hasExpiry = msg.expiresAt != null,
+                                onSwipeReply = { vm.startReply(msg) },
+                                onSwipeThread = { vm.startThreadReply(msg) },
+                                onLongPress = { vm.selectMessage(msg) },
+                                onReactionTap = { emoji -> vm.toggleReaction(msg, emoji) }
+                            )
 
-                ThreadBranchSection(
-                    replies = replies,
-                    isExpanded = state.expandedThreadIds.contains(msg.id),
-                    currentUid = vm.currentUid,
-                    bookmarkedIds = state.bookmarkedIds,
-                    onToggleExpand = { vm.toggleThreadExpanded(msg.id) },
-                    onReplyInThread = { vm.startThreadReply(msg) },
-                    onLongPressReply = { reply -> vm.selectMessage(reply) },
-                    onReactionTap = { reply, emoji -> vm.toggleReaction(reply, emoji) },
-                    isParentSelf = msg.senderId == vm.currentUid
-                )
+                            val firstUrl = remember(msg.id, msg.text, msg.deleted) {
+                                if (msg.deleted) null else LinkPreviewFetcher.extractFirstUrl(msg.text)
+                            }
+                            if (firstUrl != null) {
+                                LinkPreviewCard(
+                                    url = firstUrl,
+                                    isSelf = msg.senderId == vm.currentUid
+                                )
+                            }
+                        }
+                    }
+
+                    ThreadBranchSection(
+                        replies = replies,
+                        isExpanded = state.expandedThreadIds.contains(msg.id),
+                        currentUid = vm.currentUid,
+                        bookmarkedIds = state.bookmarkedIds,
+                        onToggleExpand = { vm.toggleThreadExpanded(msg.id) },
+                        onReplyInThread = { vm.startThreadReply(msg) },
+                        onLongPressReply = { reply -> vm.selectMessage(reply) },
+                        onReactionTap = { reply, emoji -> vm.toggleReaction(reply, emoji) },
+                        isParentSelf = msg.senderId == vm.currentUid
+                    )
+                }
             }
         }
     }
@@ -863,7 +850,7 @@ fun ChatScreen(
     if (showChannelDeck) {
         ModalBottomSheet(
             onDismissRequest = { showChannelDeck = false },
-            containerColor = SurfaceCarbon,
+            containerColor = CardSlate,
             shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
         ) {
             Column(
@@ -879,10 +866,10 @@ fun ChatScreen(
                 )
                 Text(
                     text = "@$peerUsername",
-                    style = KalyxMono.Handle.copy(color = TextMuted)
+                    style = KalyxMono.Handle.copy(color = CardMutedText)
                 )
 
-                HorizontalDivider(color = HairlineBorder, thickness = HairlineStrokeWidth)
+                HorizontalDivider(color = CardSlateBorder, thickness = HairlineStrokeWidth)
 
                 ChannelDeckRow(
                     icon = Icons.Rounded.Search,
@@ -939,7 +926,7 @@ fun ChatScreen(
     pendingImageUri?.let { uri ->
         AlertDialog(
             onDismissRequest = { pendingImageUri = null },
-            containerColor = SurfaceCarbon,
+            containerColor = CardSlate,
             shape = BentoTileShape,
             title = {
                 Text("Send Photo", style = KalyxTypography.titleMedium)
@@ -961,17 +948,17 @@ fun ChatScreen(
                         placeholder = {
                             Text(
                                 "Add a caption (optional)",
-                                style = KalyxTypography.bodyMedium.copy(color = TextMuted)
+                                style = KalyxTypography.bodyMedium.copy(color = CardMutedText)
                             )
                         },
                         singleLine = true,
                         shape = InputBarShape,
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = SurfaceGraphite,
-                            unfocusedContainerColor = SurfaceGraphite,
-                            focusedBorderColor = CyanPulse,
-                            unfocusedBorderColor = HairlineBorder,
-                            cursorColor = CyanPulse
+                            focusedContainerColor = GridBackground,
+                            unfocusedContainerColor = GridBackground,
+                            focusedBorderColor = SignalCoral,
+                            unfocusedBorderColor = CardSlateBorder,
+                            cursorColor = SignalCoral
                         ),
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -991,10 +978,10 @@ fun ChatScreen(
                             }
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = ElectricIndigo),
+                    colors = ButtonDefaults.buttonColors(containerColor = SignalCoral),
                     shape = InputBarShape
                 ) {
-                    Text("Send")
+                    Text("Send", color = GridBackground)
                 }
             },
             dismissButton = {
@@ -1041,7 +1028,7 @@ fun ChatScreen(
         )
     }
 
-    // Phase 5 — Step 1: Safety Number Verification Sheet
+    // Safety Number Verification Sheet
     if (showSafetySheet && safetyNumber.isNotBlank()) {
         SafetyNumberSheet(
             peerName = peerName,
@@ -1060,14 +1047,14 @@ fun ChatScreen(
 private fun QuickTrayChip(
     icon: ImageVector,
     label: String,
-    tint: androidx.compose.ui.graphics.Color,
+    tint: Color,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     Surface(
-        color = SurfaceGraphite,
+        color = GridBackground,
         shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(HairlineStrokeWidth, HairlineBorder),
+        border = BorderStroke(1.dp, CardSlateBorder),
         modifier = modifier.clickable(onClick = onClick)
     ) {
         Column(
@@ -1097,9 +1084,9 @@ private fun ChannelDeckRow(
     onClick: () -> Unit
 ) {
     Surface(
-        color = SurfaceGraphite,
+        color = GridBackground,
         shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(HairlineStrokeWidth, HairlineBorder),
+        border = BorderStroke(1.dp, CardSlateBorder),
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
@@ -1112,7 +1099,7 @@ private fun ChannelDeckRow(
             Icon(
                 imageVector = icon,
                 contentDescription = title,
-                tint = CyanPulse,
+                tint = SignalCoral,
                 modifier = Modifier.size(20.dp)
             )
             Column(modifier = Modifier.weight(1f)) {
@@ -1122,7 +1109,7 @@ private fun ChannelDeckRow(
                 )
                 Text(
                     text = subtitle,
-                    style = KalyxMono.Timestamp.copy(color = TextMuted)
+                    style = KalyxMono.Timestamp.copy(color = CardMutedText)
                 )
             }
         }
