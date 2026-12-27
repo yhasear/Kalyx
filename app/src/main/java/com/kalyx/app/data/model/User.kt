@@ -6,6 +6,6 @@ data class User(
     val displayName: String = "",
     val email: String = "",
     val accentHex: String = "#6366F1",
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
     val publicKey: String = ""
 )
