@@ -33,14 +33,24 @@ fun ThreadBranchSection(
     onReplyInThread: () -> Unit,
     onLongPressReply: (Message) -> Unit,
     onReactionTap: (Message, String) -> Unit,
+    isParentSelf: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     if (replies.isEmpty()) return
 
+    val guideColor = if (isParentSelf) ElectricIndigo.copy(alpha = 0.45f) else CyanPulse.copy(alpha = 0.35f)
+    val accent = if (isParentSelf) ElectricIndigo else CyanPulse
+
     Column(
+        horizontalAlignment = if (isParentSelf) Alignment.End else Alignment.Start,
         modifier = modifier
             .fillMaxWidth()
-            .padding(start = 14.dp, top = 4.dp, bottom = 6.dp)
+            .padding(
+                start = if (isParentSelf) 0.dp else 14.dp,
+                end = if (isParentSelf) 14.dp else 0.dp,
+                top = 4.dp,
+                bottom = 6.dp
+            )
     ) {
         // Collapsible thread pill
         Row(
@@ -48,12 +58,25 @@ fun ThreadBranchSection(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.padding(bottom = if (isExpanded) 6.dp else 0.dp)
         ) {
+            if (isExpanded && isParentSelf) {
+                Text(
+                    text = "Reply",
+                    style = KalyxMono.Timestamp.copy(
+                        color = accent,
+                        fontSize = 11.sp
+                    ),
+                    modifier = Modifier
+                        .clickable { onReplyInThread() }
+                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                )
+            }
+
             Surface(
                 color = SurfaceCarbon,
                 shape = RoundedCornerShape(8.dp),
                 border = BorderStroke(
                     HairlineStrokeWidth,
-                    if (isExpanded) CyanPulse.copy(alpha = 0.6f) else HairlineBorder
+                    if (isExpanded) accent.copy(alpha = 0.6f) else HairlineBorder
                 ),
                 modifier = Modifier.clickable { onToggleExpand() }
             ) {
@@ -65,21 +88,21 @@ fun ThreadBranchSection(
                     Icon(
                         imageVector = Icons.Rounded.SubdirectoryArrowRight,
                         contentDescription = "Thread",
-                        tint = if (isExpanded) CyanPulse else TextSecondary,
+                        tint = if (isExpanded) accent else TextSecondary,
                         modifier = Modifier.size(13.dp)
                     )
                     val label = if (replies.size == 1) "1 reply" else "${replies.size} replies"
                     Text(
                         text = if (isExpanded) "$label · hide" else label,
                         style = KalyxMono.Timestamp.copy(
-                            color = if (isExpanded) CyanPulse else TextSecondary,
+                            color = if (isExpanded) accent else TextSecondary,
                             fontSize = 11.sp
                         )
                     )
                 }
             }
 
-            if (isExpanded) {
+            if (isExpanded && !isParentSelf) {
                 Text(
                     text = "Reply",
                     style = KalyxMono.Timestamp.copy(
@@ -100,14 +123,16 @@ fun ThreadBranchSection(
             exit = fadeOut() + shrinkVertically()
         ) {
             Row(modifier = Modifier.height(IntrinsicSize.Min)) {
-                // Thin vertical thread guide line
-                Box(
-                    modifier = Modifier
-                        .width(1.dp)
-                        .fillMaxHeight()
-                        .background(CyanPulse.copy(alpha = 0.35f))
-                )
-                Spacer(modifier = Modifier.width(12.dp))
+                if (!isParentSelf) {
+                    Box(
+                        modifier = Modifier
+                            .width(1.dp)
+                            .fillMaxHeight()
+                            .background(guideColor)
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                }
+
                 Column(modifier = Modifier.weight(1f)) {
                     replies.forEachIndexed { idx, reply ->
                         val prev = replies.getOrNull(idx - 1)
@@ -129,6 +154,16 @@ fun ThreadBranchSection(
                             onReactionTap = { emoji -> onReactionTap(reply, emoji) }
                         )
                     }
+                }
+
+                if (isParentSelf) {
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Box(
+                        modifier = Modifier
+                            .width(1.dp)
+                            .fillMaxHeight()
+                            .background(guideColor)
+                    )
                 }
             }
         }
