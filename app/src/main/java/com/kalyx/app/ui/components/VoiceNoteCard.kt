@@ -110,99 +110,132 @@ fun VoiceNoteCard(
 
     val accent = if (isSelf) ElectricIndigo else CyanPulse
 
-    Column(
+    Box(
+        contentAlignment = if (isSelf) Alignment.CenterEnd else Alignment.CenterStart,
         modifier = modifier
             .fillMaxWidth()
-            .padding(vertical = 6.dp)
+            .padding(vertical = 8.dp)
             .pointerInput(message.id) {
                 detectTapGestures(onLongPress = { onLongPress() })
             }
     ) {
-        Text(
-            text = if (isSelf) "YOU · VOICE" else "${message.senderName.uppercase()} · VOICE",
-            style = KalyxMono.LiveBadge.copy(color = accent),
-            modifier = Modifier.padding(bottom = 4.dp)
-        )
-
-        Surface(
-            color = SurfaceCarbon,
-            shape = RoundedCornerShape(14.dp),
-            border = BorderStroke(HairlineStrokeWidth, HairlineBorder),
-            modifier = Modifier.fillMaxWidth()
+        Row(
+            modifier = Modifier
+                .widthIn(max = 290.dp)
+                .height(IntrinsicSize.Min),
+            verticalAlignment = Alignment.Top
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
+            if (!isSelf) {
                 Box(
-                    contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(38.dp)
-                        .background(accent.copy(alpha = 0.16f), CircleShape)
-                        .clickable { togglePlay() }
-                ) {
-                    Icon(
-                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = if (isPlaying) "Pause" else "Play",
-                        tint = accent,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
+                        .width(2.dp)
+                        .fillMaxHeight()
+                        .background(accent)
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+            }
 
-                // Scrubbable Waveform Bars
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(30.dp)
-                        .pointerInput(url) {
-                            detectTapGestures { offset ->
-                                seekTo(offset.x / size.width.toFloat())
-                            }
-                        }
+            Column(
+                horizontalAlignment = if (isSelf) Alignment.End else Alignment.Start,
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(
+                    text = if (isSelf) "YOU · VOICE" else "${message.senderName.uppercase()} · VOICE",
+                    style = KalyxMono.LiveBadge.copy(color = accent),
+                    modifier = Modifier.padding(bottom = 5.dp)
+                )
+
+                Surface(
+                    color = SurfaceCarbon,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(HairlineStrokeWidth, HairlineBorder),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    bars.forEachIndexed { idx, amp ->
-                        val barFraction = idx.toFloat() / bars.size.coerceAtLeast(1)
-                        val played = barFraction <= progress
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
                         Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .background(accent.copy(alpha = 0.16f), CircleShape)
+                                .clickable { togglePlay() }
+                        ) {
+                            Icon(
+                                imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                contentDescription = if (isPlaying) "Pause" else "Play",
+                                tint = accent,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+
+                        // Scrubbable Waveform Bars
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .fillMaxHeight(amp.coerceIn(0.18f, 1f))
-                                .clip(RoundedCornerShape(2.dp))
-                                .background(if (played) accent else TextMuted.copy(alpha = 0.35f))
-                        )
-                    }
-                }
-
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        text = formatVoiceDuration((durationMs * (1f - if (isPlaying) progress else 0f)).toLong()),
-                        style = KalyxMono.Timestamp.copy(color = TextSecondary)
-                    )
-                    Surface(
-                        color = SurfaceGraphite,
-                        shape = RoundedCornerShape(6.dp),
-                        modifier = Modifier
-                            .padding(top = 2.dp)
-                            .clickable {
-                                val next = when (speed) {
-                                    1f -> 1.5f
-                                    1.5f -> 2f
-                                    else -> 1f
+                                .height(30.dp)
+                                .pointerInput(url) {
+                                    detectTapGestures { offset ->
+                                        seekTo(offset.x / size.width.toFloat())
+                                    }
                                 }
-                                speed = next
-                                player?.let { applySpeed(it, next) }
+                        ) {
+                            bars.forEachIndexed { idx, amp ->
+                                val barFraction = idx.toFloat() / bars.size.coerceAtLeast(1)
+                                val played = barFraction <= progress
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight(amp.coerceIn(0.18f, 1f))
+                                        .clip(RoundedCornerShape(2.dp))
+                                        .background(if (played) accent else TextMuted.copy(alpha = 0.35f))
+                                )
                             }
-                    ) {
-                        Text(
-                            text = if (speed == 1f) "1x" else if (speed == 1.5f) "1.5x" else "2x",
-                            style = KalyxMono.LiveBadge.copy(color = TextPrimary),
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
+                        }
+
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                text = formatVoiceDuration((durationMs * (1f - if (isPlaying) progress else 0f)).toLong()),
+                                style = KalyxMono.Timestamp.copy(color = TextSecondary)
+                            )
+                            Surface(
+                                color = SurfaceGraphite,
+                                shape = RoundedCornerShape(6.dp),
+                                modifier = Modifier
+                                    .padding(top = 2.dp)
+                                    .clickable {
+                                        val next = when (speed) {
+                                            1f -> 1.5f
+                                            1.5f -> 2f
+                                            else -> 1f
+                                        }
+                                        speed = next
+                                        player?.let { applySpeed(it, next) }
+                                    }
+                            ) {
+                                Text(
+                                    text = if (speed == 1f) "1x" else if (speed == 1.5f) "1.5x" else "2x",
+                                    style = KalyxMono.LiveBadge.copy(color = TextPrimary),
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
                     }
                 }
+            }
+
+            if (isSelf) {
+                Spacer(modifier = Modifier.width(12.dp))
+                Box(
+                    modifier = Modifier
+                        .width(2.dp)
+                        .fillMaxHeight()
+                        .background(accent)
+                )
             }
         }
     }
