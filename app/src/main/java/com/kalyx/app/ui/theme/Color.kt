@@ -27,10 +27,10 @@ val EditorialBarSelf = ElectricIndigo
 val EditorialBarPeer = Color(0xFF71717A)
 val EditorialBarLive = CyanPulse
 
-// Tactical Grid + Signal Coral Redesign
-val SignalCoral = Color(0xFFFF543D)
-val SignalCoralSoft = Color(0x26FF543D)    // ~15% tint for • LIVE pill background
-val SignalCoralBorder = Color(0x99FF543D)  // ~60% stroke for • LIVE pill & + button
+// Tactical Grid + CyanPulse (consistent across Chat, Live Typing & Live Audio)
+val SignalCoral = CyanPulse
+val SignalCoralSoft = Color(0x2622D3EE)    // ~15% tint for • LIVE pill & + button background
+val SignalCoralBorder = Color(0x9922D3EE)  // ~60% stroke for • LIVE pill & + button
 val GridBackground = Color(0xFF0E1016)
 val GridLineColor = Color(0xFF1A1E28)
 val CardSlate = Color(0xFF181C26)
