@@ -822,7 +822,8 @@ fun ChatScreen(
                     onToggleExpand = { vm.toggleThreadExpanded(msg.id) },
                     onReplyInThread = { vm.startThreadReply(msg) },
                     onLongPressReply = { reply -> vm.selectMessage(reply) },
-                    onReactionTap = { reply, emoji -> vm.toggleReaction(reply, emoji) }
+                    onReactionTap = { reply, emoji -> vm.toggleReaction(reply, emoji) },
+                    isParentSelf = msg.senderId == vm.currentUid
                 )
             }
         }
