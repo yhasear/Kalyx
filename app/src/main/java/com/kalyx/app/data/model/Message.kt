@@ -32,7 +32,10 @@ data class Message(
     val waveform: List<Float> = emptyList(),
     // Phase 4 — Step 3: Media Sharing
     val imageUrl: String? = null,
-    val imageCaption: String? = null
+    val imageCaption: String? = null,
+    // Phase 5 — Step 1: End-to-End Encryption
+    val e2eeVersion: Int = 0,
+    val iv: String? = null
 )
 
 data class VaultItem(
