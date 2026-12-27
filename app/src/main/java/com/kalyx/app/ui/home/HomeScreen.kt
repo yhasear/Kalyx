@@ -62,6 +62,8 @@ fun HomeScreen(
     var showPrivacySheet by remember { mutableStateOf(false) }
     var blockScreenshots by remember { mutableStateOf(privacyPrefs.blockScreenshots) }
     var appLockEnabled by remember { mutableStateOf(privacyPrefs.appLockEnabled) }
+    var hasPrimaryPin by remember { mutableStateOf(privacyPrefs.hasPrimaryPin) }
+    var hasDecoyPin by remember { mutableStateOf(privacyPrefs.hasDecoyPin) }
     var isUploadingAvatar by remember { mutableStateOf(false) }
     var localAvatarUrl by remember(state.currentUser?.avatarUrl) {
         mutableStateOf(state.currentUser?.avatarUrl.orEmpty())
@@ -176,7 +178,7 @@ fun HomeScreen(
                         Icon(
                             imageVector = Icons.Rounded.Shield,
                             contentDescription = "Privacy & Security",
-                            tint = if (blockScreenshots || appLockEnabled) CyanPulse else TextSecondary
+                            tint = if (blockScreenshots || appLockEnabled || hasPrimaryPin || hasDecoyPin) CyanPulse else TextSecondary
                         )
                     }
                     IconButton(onClick = { vm.signOut(onSignedOut) }) {
@@ -304,6 +306,8 @@ fun HomeScreen(
         PrivacySettingsSheet(
             blockScreenshots = blockScreenshots,
             appLockEnabled = appLockEnabled,
+            hasPrimaryPin = hasPrimaryPin,
+            hasDecoyPin = hasDecoyPin,
             onToggleScreenshots = { enabled ->
                 blockScreenshots = enabled
                 if (activity != null) {
@@ -319,6 +323,22 @@ fun HomeScreen(
                 } else {
                     privacyPrefs.appLockEnabled = enabled
                 }
+            },
+            onSetPrimaryPin = { pin ->
+                if (activity != null) {
+                    activity.setPrimaryPin(pin)
+                } else {
+                    privacyPrefs.setPrimaryPin(pin)
+                }
+                hasPrimaryPin = pin.isNotBlank()
+            },
+            onSetDecoyPin = { pin ->
+                if (activity != null) {
+                    activity.setDecoyPin(pin)
+                } else {
+                    privacyPrefs.setDecoyPin(pin)
+                }
+                hasDecoyPin = pin.isNotBlank()
             },
             onDismiss = { showPrivacySheet = false }
         )
