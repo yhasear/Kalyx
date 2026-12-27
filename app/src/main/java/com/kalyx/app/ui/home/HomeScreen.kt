@@ -1,6 +1,9 @@
 package com.kalyx.app.ui.home
 
-import androidx.compose.foundation.BorderStroke
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -10,6 +13,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bookmarks
+import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.*
@@ -24,13 +28,21 @@ import com.google.firebase.database.DataSnapshot
 import com.google.firebase.database.DatabaseError
 import com.google.firebase.database.FirebaseDatabase
 import com.google.firebase.database.ValueEventListener
+import com.google.firebase.firestore.FirebaseFirestore
 import com.kalyx.app.MainActivity
+import com.kalyx.app.data.local.MediaHelper
 import com.kalyx.app.data.local.PrivacyPrefs
+import com.kalyx.app.data.repository.CloudinaryUploader
 import com.kalyx.app.ui.components.ActiveCallReturnBar
 import com.kalyx.app.ui.components.BentoLiveAudioPill
 import com.kalyx.app.ui.components.BentoTile
+import com.kalyx.app.ui.components.KalyxAvatar
+import com.kalyx.app.ui.components.KalyxEmptyState
+import com.kalyx.app.ui.components.OfflineBanner
 import com.kalyx.app.ui.components.PrivacySettingsSheet
+import com.kalyx.app.ui.components.rememberIsOnline
 import com.kalyx.app.ui.theme.*
+import kotlinx.coroutines.launch
 
 @Composable
 fun HomeScreen(
@@ -43,10 +55,48 @@ fun HomeScreen(
     val context = LocalContext.current
     val activity = context as? MainActivity
     val privacyPrefs = remember(context) { PrivacyPrefs(context) }
+    val scope = rememberCoroutineScope()
+    val uploader = remember { CloudinaryUploader() }
+    val isOnline by rememberIsOnline()
 
     var showPrivacySheet by remember { mutableStateOf(false) }
     var blockScreenshots by remember { mutableStateOf(privacyPrefs.blockScreenshots) }
     var appLockEnabled by remember { mutableStateOf(privacyPrefs.appLockEnabled) }
+    var isUploadingAvatar by remember { mutableStateOf(false) }
+    var localAvatarUrl by remember(state.currentUser?.avatarUrl) {
+        mutableStateOf(state.currentUser?.avatarUrl.orEmpty())
+    }
+
+    val currentUid = state.currentUser?.uid.orEmpty()
+
+    val avatarPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null && currentUid.isNotBlank()) {
+            scope.launch {
+                isUploadingAvatar = true
+                val file = MediaHelper.compressUriToJpeg(context, uri, maxDimension = 512, quality = 85)
+                if (file != null) {
+                    try {
+                        uploader.uploadFile(
+                            file = file,
+                            resourceType = "image",
+                            mimeType = "image/jpeg"
+                        ).onSuccess { url ->
+                            localAvatarUrl = url
+                            FirebaseFirestore.getInstance()
+                                .collection("users")
+                                .document(currentUid)
+                                .update("avatarUrl", url)
+                        }
+                    } finally {
+                        file.delete()
+                    }
+                }
+                isUploadingAvatar = false
+            }
+        }
+    }
 
     Scaffold(
         containerColor = ObsidianBackground,
@@ -66,7 +116,7 @@ fun HomeScreen(
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            // Minimal Editorial Header
+            // Minimal Editorial Header with tappable profile avatar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -75,15 +125,43 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
-                    Text(
-                        text = "KALYX",
-                        style = KalyxTypography.headlineSmall.copy(letterSpacing = 2.sp)
-                    )
-                    Text(
-                        text = state.currentUser?.let { "@${it.username}" } ?: "connecting...",
-                        style = KalyxMono.Handle.copy(color = CyanPulse)
-                    )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.clickable(enabled = !isUploadingAvatar && currentUid.isNotBlank()) {
+                            avatarPicker.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        }
+                    ) {
+                        KalyxAvatar(
+                            displayName = state.currentUser?.displayName.orEmpty().ifBlank { "Kalyx" },
+                            avatarUrl = localAvatarUrl,
+                            size = 42.dp,
+                            borderColor = if (isUploadingAvatar) CyanPulse else HairlineBorder
+                        )
+                        if (isUploadingAvatar) {
+                            CircularProgressIndicator(
+                                color = CyanPulse,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(42.dp)
+                            )
+                        }
+                    }
+
+                    Column {
+                        Text(
+                            text = "KALYX",
+                            style = KalyxTypography.headlineSmall.copy(letterSpacing = 2.sp)
+                        )
+                        Text(
+                            text = state.currentUser?.let { "@${it.username}" } ?: "connecting...",
+                            style = KalyxMono.Handle.copy(color = CyanPulse)
+                        )
+                    }
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -111,6 +189,8 @@ fun HomeScreen(
                 }
             }
 
+            OfflineBanner(visible = !isOnline)
+
             // Persistent Return-to-Call pill when Live Audio is active
             ActiveCallReturnBar(
                 onReturnToChat = { chatId ->
@@ -133,30 +213,16 @@ fun HomeScreen(
                     .padding(horizontal = 16.dp)
             ) {
                 if (state.items.isEmpty()) {
-                    Box(
+                    KalyxEmptyState(
+                        icon = Icons.Rounded.ChatBubbleOutline,
+                        title = "Quiet here.",
+                        subtitle = "Tap + to open a private channel by @username.",
+                        actionLabel = "New Channel",
+                        onAction = vm::openNewChatDialog,
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(bottom = 80.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Surface(
-                            color = SurfaceCarbon,
-                            shape = BentoTileShape,
-                            border = BorderStroke(HairlineStrokeWidth, HairlineBorder)
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(28.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text("Quiet here.", style = KalyxTypography.titleMedium)
-                                Text(
-                                    "Tap + to open a private channel by @username.",
-                                    style = KalyxTypography.bodyMedium
-                                )
-                            }
-                        }
-                    }
+                            .padding(bottom = 80.dp)
+                    )
                 } else {
                     // Bento Live-Tile Grid: First tile spans full width (featured), rest form a 2-col grid
                     LazyVerticalGrid(
