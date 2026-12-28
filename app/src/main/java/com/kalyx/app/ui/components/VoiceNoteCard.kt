@@ -108,7 +108,7 @@ fun VoiceNoteCard(
         }
     }
 
-    val accent = if (isSelf) ElectricIndigo else CyanPulse
+    val accent = CyanPulse
 
     Box(
         contentAlignment = if (isSelf) Alignment.CenterEnd else Alignment.CenterStart,
@@ -146,9 +146,9 @@ fun VoiceNoteCard(
                 )
 
                 Surface(
-                    color = SurfaceCarbon,
+                    color = CardSlate,
                     shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(HairlineStrokeWidth, HairlineBorder),
+                    border = BorderStroke(1.dp, CardSlateBorder),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -160,7 +160,7 @@ fun VoiceNoteCard(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .size(38.dp)
-                                .background(accent.copy(alpha = 0.16f), CircleShape)
+                                .background(CyanPulseMuted, CircleShape)
                                 .clickable { togglePlay() }
                         ) {
                             Icon(
