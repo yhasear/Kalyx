@@ -38,8 +38,8 @@ fun ThreadBranchSection(
 ) {
     if (replies.isEmpty()) return
 
-    val guideColor = if (isParentSelf) ElectricIndigo.copy(alpha = 0.45f) else CyanPulse.copy(alpha = 0.35f)
-    val accent = if (isParentSelf) ElectricIndigo else CyanPulse
+    val guideColor = CyanPulse.copy(alpha = 0.40f)
+    val accent = CyanPulse
 
     Column(
         horizontalAlignment = if (isParentSelf) Alignment.End else Alignment.Start,
@@ -72,11 +72,11 @@ fun ThreadBranchSection(
             }
 
             Surface(
-                color = SurfaceCarbon,
+                color = CardSlate,
                 shape = RoundedCornerShape(8.dp),
                 border = BorderStroke(
-                    HairlineStrokeWidth,
-                    if (isExpanded) accent.copy(alpha = 0.6f) else HairlineBorder
+                    1.dp,
+                    if (isExpanded) accent.copy(alpha = 0.6f) else CardSlateBorder
                 ),
                 modifier = Modifier.clickable { onToggleExpand() }
             ) {
@@ -106,7 +106,7 @@ fun ThreadBranchSection(
                 Text(
                     text = "Reply",
                     style = KalyxMono.Timestamp.copy(
-                        color = ElectricIndigo,
+                        color = accent,
                         fontSize = 11.sp
                     ),
                     modifier = Modifier
