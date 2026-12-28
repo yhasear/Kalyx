@@ -41,7 +41,7 @@ fun EditorialUtilityCard(
 ) {
     val haptics = LocalHapticFeedback.current
     val isPoll = message.type == "POLL"
-    val accent = if (isPoll) ElectricIndigo else CyanPulse
+    val accent = CyanPulse
 
     Row(
         modifier = modifier
@@ -54,7 +54,7 @@ fun EditorialUtilityCard(
             modifier = Modifier
                 .width(2.dp)
                 .fillMaxHeight()
-                .background(if (isSelf) EditorialBarSelf else accent)
+                .background(accent)
         )
 
         Spacer(modifier = Modifier.width(12.dp))
@@ -68,12 +68,12 @@ fun EditorialUtilityCard(
                 Text(
                     text = if (isSelf) "You" else message.senderName,
                     style = KalyxTypography.labelMedium.copy(
-                        color = if (isSelf) ElectricIndigo else TextPrimary,
+                        color = if (isSelf) accent else TextPrimary,
                         fontWeight = FontWeight.SemiBold
                     )
                 )
                 Surface(
-                    color = if (isPoll) ElectricIndigoMuted else CyanPulseMuted,
+                    color = CyanPulseMuted,
                     shape = KalyxShapes.extraSmall
                 ) {
                     Text(
@@ -89,9 +89,9 @@ fun EditorialUtilityCard(
             }
 
             Surface(
-                color = SurfaceCarbon,
+                color = CardSlate,
                 shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(HairlineStrokeWidth, HairlineBorder),
+                border = BorderStroke(1.dp, CardSlateBorder),
                 modifier = Modifier
                     .fillMaxWidth()
                     .combinedClickable(
@@ -122,7 +122,7 @@ fun EditorialUtilityCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(ObsidianBackground)
+                                    .background(GridBackground)
                                     .clickable { onVotePoll(idx) }
                             ) {
                                 // Vote fill bar
@@ -131,7 +131,7 @@ fun EditorialUtilityCard(
                                         .fillMaxWidth(pct)
                                         .matchParentSize()
                                         .background(
-                                            if (myVote) ElectricIndigoMuted
+                                            if (myVote) CyanPulseMuted
                                             else SurfaceGraphite
                                         )
                                 )
@@ -153,7 +153,7 @@ fun EditorialUtilityCard(
                                     Text(
                                         text = if (totalVotes > 0) "${(pct * 100).toInt()}%" else "0%",
                                         style = KalyxMono.Timestamp.copy(
-                                            color = if (myVote) ElectricIndigo else TextMuted,
+                                            color = if (myVote) accent else TextMuted,
                                             fontSize = 11.sp
                                         )
                                     )
@@ -183,7 +183,7 @@ fun EditorialUtilityCard(
                                 Icon(
                                     imageVector = if (checked) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
                                     contentDescription = if (checked) "Done" else "Not done",
-                                    tint = if (checked) CyanPulse else TextMuted,
+                                    tint = if (checked) accent else TextMuted,
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Text(
