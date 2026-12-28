@@ -34,7 +34,7 @@ fun ImageMessageCard(
     modifier: Modifier = Modifier
 ) {
     val url = message.imageUrl ?: return
-    val accent = if (isSelf) ElectricIndigo else CyanPulse
+    val accent = CyanPulse
     var showFullscreen by remember { mutableStateOf(false) }
 
     Box(
@@ -73,9 +73,9 @@ fun ImageMessageCard(
                 )
 
                 Surface(
-                    color = SurfaceCarbon,
+                    color = CardSlate,
                     shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(HairlineStrokeWidth, HairlineBorder),
+                    border = BorderStroke(1.dp, CardSlateBorder),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column {
@@ -142,7 +142,7 @@ fun ImageMessageCard(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(16.dp)
-                        .background(SurfaceCarbon.copy(alpha = 0.8f), RoundedCornerShape(50))
+                        .background(CardSlate.copy(alpha = 0.85f), RoundedCornerShape(50))
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
