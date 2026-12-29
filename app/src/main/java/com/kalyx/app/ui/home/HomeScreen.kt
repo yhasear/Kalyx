@@ -117,7 +117,13 @@ fun HomeScreen(
         floatingActionButton = {
             if (currentTab == HomeTab.CHATS || currentTab == HomeTab.GROUPS) {
                 FloatingActionButton(
-                    onClick = vm::openNewChatDialog,
+                    onClick = {
+                        if (currentTab == HomeTab.GROUPS) {
+                            vm.openNewGroupDialog()
+                        } else {
+                            vm.openNewChatDialog()
+                        }
+                    },
                     containerColor = CyanPulse,
                     contentColor = ObsidianBackground,
                     shape = CircleShape
@@ -307,7 +313,7 @@ fun HomeScreen(
                                 title = "No groups yet.",
                                 subtitle = "Create a private group for shared threads, polls, and checklists.",
                                 actionLabel = "New Group",
-                                onAction = vm::openNewChatDialog,
+                                onAction = vm::openNewGroupDialog,
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .padding(bottom = 80.dp)
@@ -498,11 +504,88 @@ fun HomeScreen(
             }
         )
     }
+
+    if (state.isNewGroupDialogOpen) {
+        AlertDialog(
+            onDismissRequest = vm::dismissNewGroupDialog,
+            containerColor = SurfaceCarbon,
+            titleContentColor = TextPrimary,
+            shape = BentoTileShape,
+            title = {
+                Text("New Group", style = KalyxTypography.headlineSmall)
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = state.newGroupName,
+                        onValueChange = vm::onNewGroupNameChange,
+                        singleLine = true,
+                        placeholder = { Text("Group name", color = TextMuted) },
+                        shape = InputBarShape,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = SurfaceGraphite,
+                            unfocusedContainerColor = SurfaceGraphite,
+                            focusedBorderColor = CyanPulse,
+                            unfocusedBorderColor = HairlineBorder,
+                            cursorColor = CyanPulse
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = state.newGroupHandles,
+                        onValueChange = vm::onNewGroupHandlesChange,
+                        singleLine = false,
+                        maxLines = 3,
+                        placeholder = {
+                            Text(
+                                "@alice, @bob, @charlie",
+                                style = KalyxMono.Handle.copy(color = TextMuted)
+                            )
+                        },
+                        textStyle = KalyxMono.Handle.copy(color = TextPrimary, fontSize = 13.sp),
+                        shape = InputBarShape,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = SurfaceGraphite,
+                            unfocusedContainerColor = SurfaceGraphite,
+                            focusedBorderColor = CyanPulse,
+                            unfocusedBorderColor = HairlineBorder,
+                            cursorColor = CyanPulse
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (state.newGroupError != null) {
+                        Text(
+                            text = state.newGroupError!!,
+                            style = KalyxTypography.bodyMedium.copy(color = ErrorRose, fontSize = 12.sp)
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = { vm.startNewGroup(onOpenChat) },
+                    enabled = !state.isCreatingGroup,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = CyanPulse,
+                        contentColor = ObsidianBackground
+                    ),
+                    shape = InputBarShape
+                ) {
+                    Text(if (state.isCreatingGroup) "Creating..." else "Create")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = vm::dismissNewGroupDialog) {
+                    Text("Cancel", color = TextSecondary)
+                }
+            }
+        )
+    }
 }
 
 @Composable
 private fun BentoConversationGrid(
-    items: List<HomeChatItem>,
+    items: List<BentoConversationItem>,
     onOpenChat: (chatId: String, peerUid: String, peerName: String, peerUsername: String) -> Unit
 ) {
     LazyVerticalGrid(
