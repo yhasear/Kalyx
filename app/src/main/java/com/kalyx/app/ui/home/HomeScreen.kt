@@ -35,6 +35,7 @@ import com.kalyx.app.MainActivity
 import com.kalyx.app.data.local.MediaHelper
 import com.kalyx.app.data.local.PrivacyPrefs
 import com.kalyx.app.data.repository.CloudinaryUploader
+import com.kalyx.app.data.repository.StoryRepository
 import com.kalyx.app.ui.components.ActiveCallReturnBar
 import com.kalyx.app.ui.components.BentoLiveAudioPill
 import com.kalyx.app.ui.components.BentoTile
@@ -42,6 +43,9 @@ import com.kalyx.app.ui.components.KalyxAvatar
 import com.kalyx.app.ui.components.KalyxEmptyState
 import com.kalyx.app.ui.components.OfflineBanner
 import com.kalyx.app.ui.components.PrivacySettingsSheet
+import com.kalyx.app.ui.components.StoriesBar
+import com.kalyx.app.ui.components.StoryAuthorGroup
+import com.kalyx.app.ui.components.StoryViewerDialog
 import com.kalyx.app.ui.components.rememberIsOnline
 import com.kalyx.app.ui.theme.*
 import kotlinx.coroutines.launch
@@ -66,6 +70,8 @@ fun HomeScreen(
     val privacyPrefs = remember(context) { PrivacyPrefs(context) }
     val scope = rememberCoroutineScope()
     val uploader = remember { CloudinaryUploader() }
+    val storyRepo = remember { StoryRepository() }
+    val activeStories by storyRepo.observeActiveStories().collectAsState(initial = emptyList())
     val isOnline by rememberIsOnline()
 
     var currentTab by remember { mutableStateOf(HomeTab.CHATS) }
@@ -75,6 +81,8 @@ fun HomeScreen(
     var hasPrimaryPin by remember { mutableStateOf(privacyPrefs.hasPrimaryPin) }
     var hasDecoyPin by remember { mutableStateOf(privacyPrefs.hasDecoyPin) }
     var isUploadingAvatar by remember { mutableStateOf(false) }
+    var isUploadingStory by remember { mutableStateOf(false) }
+    var activeStoryGroup by remember { mutableStateOf<StoryAuthorGroup?>(null) }
     var localAvatarUrl by remember(state.currentUser?.avatarUrl) {
         mutableStateOf(state.currentUser?.avatarUrl.orEmpty())
     }
@@ -108,6 +116,32 @@ fun HomeScreen(
                     }
                 }
                 isUploadingAvatar = false
+            }
+        }
+    }
+
+    val storyPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        val user = state.currentUser
+        if (uri != null && user != null) {
+            scope.launch {
+                isUploadingStory = true
+                val file = MediaHelper.compressUriToJpeg(context, uri, maxDimension = 1080, quality = 85)
+                if (file != null) {
+                    try {
+                        uploader.uploadFile(
+                            file = file,
+                            resourceType = "image",
+                            mimeType = "image/jpeg"
+                        ).onSuccess { url ->
+                            storyRepo.postStory(author = user, mediaUrl = url)
+                        }
+                    } finally {
+                        file.delete()
+                    }
+                }
+                isUploadingStory = false
             }
         }
     }
@@ -274,22 +308,41 @@ fun HomeScreen(
             ) {
                 when (currentTab) {
                     HomeTab.CHATS -> {
-                        if (directItems.isEmpty()) {
-                            KalyxEmptyState(
-                                icon = Icons.Rounded.ChatBubbleOutline,
-                                title = "Quiet here.",
-                                subtitle = "Tap + to open a private channel by @username.",
-                                actionLabel = "New Channel",
-                                onAction = vm::openNewChatDialog,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(bottom = 80.dp)
+                        Column(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            StoriesBar(
+                                currentUid = currentUid,
+                                currentDisplayName = state.currentUser?.displayName.orEmpty(),
+                                currentAvatarUrl = localAvatarUrl,
+                                stories = activeStories,
+                                isUploading = isUploadingStory,
+                                onAddStoryClick = {
+                                    storyPicker.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                },
+                                onOpenGroup = { group -> activeStoryGroup = group }
                             )
-                        } else {
-                            BentoConversationGrid(
-                                items = directItems,
-                                onOpenChat = onOpenChat
-                            )
+
+                            if (directItems.isEmpty()) {
+                                KalyxEmptyState(
+                                    icon = Icons.Rounded.ChatBubbleOutline,
+                                    title = "Quiet here.",
+                                    subtitle = "Tap + to open a private channel by @username.",
+                                    actionLabel = "New Channel",
+                                    onAction = vm::openNewChatDialog,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(bottom = 80.dp)
+                                )
+                            } else {
+                                BentoConversationGrid(
+                                    items = directItems,
+                                    onOpenChat = onOpenChat
+                                )
+                            }
                         }
                     }
 
@@ -401,6 +454,20 @@ fun HomeScreen(
                 }
             }
         }
+    }
+
+    activeStoryGroup?.let { group ->
+        StoryViewerDialog(
+            group = group,
+            currentUid = currentUid,
+            onMarkViewed = { storyId ->
+                scope.launch { storyRepo.markViewed(storyId, currentUid) }
+            },
+            onDeleteStory = { storyId ->
+                scope.launch { storyRepo.deleteStory(storyId) }
+            },
+            onDismiss = { activeStoryGroup = null }
+        )
     }
 
     if (showPrivacySheet) {
