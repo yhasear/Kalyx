@@ -8,5 +8,10 @@ data class Conversation(
     val lastMessage: String = "",
     val lastSenderId: String = "",
     val updatedAt: Long = 0L,
-    val unreadCount: Map<String, Long> = emptyMap()
+    val unreadCount: Map<String, Long> = emptyMap(),
+    // Group fields (defaults keep 1-on-1 chats 100% compatible)
+    val isGroup: Boolean = false,
+    val groupName: String = "",
+    val groupAvatar: String? = null,
+    val admins: List<String> = emptyList()
 )
