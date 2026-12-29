@@ -27,7 +27,13 @@ data class HomeUiState(
     val isNewChatDialogOpen: Boolean = false,
     val newChatHandle: String = "",
     val newChatError: String? = null,
-    val isCreatingChat: Boolean = false
+    val isCreatingChat: Boolean = false,
+    // Group creation state
+    val isNewGroupDialogOpen: Boolean = false,
+    val newGroupName: String = "",
+    val newGroupHandles: String = "",
+    val newGroupError: String? = null,
+    val isCreatingGroup: Boolean = false
 )
 
 class HomeViewModel(
@@ -58,8 +64,10 @@ class HomeViewModel(
                         BentoConversationItem(
                             conversation = conv,
                             peerUid = peerUid,
-                            peerName = conv.participantNames[peerUid] ?: "Unknown",
-                            peerUsername = conv.participantUsernames[peerUid] ?: "user",
+                            peerName = if (conv.isGroup) conv.groupName.ifBlank { "Group" }
+                            else conv.participantNames[peerUid] ?: "Unknown",
+                            peerUsername = if (conv.isGroup) "${conv.participants.size} members"
+                            else conv.participantUsernames[peerUid] ?: "user",
                             unreadCount = conv.unreadCount[uid] ?: 0L,
                             isOnline = existing?.isOnline ?: false,
                             liveDraft = existing?.liveDraft ?: LiveDraft()
@@ -68,11 +76,13 @@ class HomeViewModel(
                     _uiState.update { it.copy(items = mapped) }
 
                     mapped.forEach { item ->
-                        if (item.peerUid.isNotBlank() && observedPeers.add(item.peerUid)) {
-                            watchPeerPresence(item.peerUid)
-                        }
-                        if (item.peerUid.isNotBlank() && observedLiveChats.add(item.conversation.id)) {
-                            watchPeerLiveDraft(item.conversation.id, item.peerUid)
+                        if (!item.conversation.isGroup && item.peerUid.isNotBlank()) {
+                            if (observedPeers.add(item.peerUid)) {
+                                watchPeerPresence(item.peerUid)
+                            }
+                            if (observedLiveChats.add(item.conversation.id)) {
+                                watchPeerLiveDraft(item.conversation.id, item.peerUid)
+                            }
                         }
                     }
                 }
@@ -141,6 +151,58 @@ class HomeViewModel(
             }.onFailure { err ->
                 _uiState.update {
                     it.copy(isCreatingChat = false, newChatError = err.localizedMessage)
+                }
+            }
+        }
+    }
+
+    fun openNewGroupDialog() = _uiState.update {
+        it.copy(
+            isNewGroupDialogOpen = true,
+            newGroupName = "",
+            newGroupHandles = "",
+            newGroupError = null
+        )
+    }
+
+    fun dismissNewGroupDialog() = _uiState.update {
+        it.copy(isNewGroupDialogOpen = false, newGroupError = null)
+    }
+
+    fun onNewGroupNameChange(value: String) = _uiState.update {
+        it.copy(newGroupName = value, newGroupError = null)
+    }
+
+    fun onNewGroupHandlesChange(value: String) = _uiState.update {
+        it.copy(newGroupHandles = value, newGroupError = null)
+    }
+
+    fun startNewGroup(onOpenChat: (chatId: String, peerUid: String, peerName: String, peerUsername: String) -> Unit) {
+        val current = _uiState.value.currentUser ?: return
+        val name = _uiState.value.newGroupName
+        val handles = _uiState.value.newGroupHandles
+        viewModelScope.launch {
+            _uiState.update { it.copy(isCreatingGroup = true, newGroupError = null) }
+            val result = chatRepo.createGroup(current, name, handles)
+            result.onSuccess { chatId ->
+                _uiState.update {
+                    it.copy(
+                        isCreatingGroup = false,
+                        isNewGroupDialogOpen = false,
+                        newGroupName = "",
+                        newGroupHandles = ""
+                    )
+                }
+                val item = _uiState.value.items.find { it.conversation.id == chatId }
+                onOpenChat(
+                    chatId,
+                    "",
+                    item?.peerName ?: name.trim(),
+                    item?.peerUsername ?: "group"
+                )
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(isCreatingGroup = false, newGroupError = err.localizedMessage)
                 }
             }
         }
