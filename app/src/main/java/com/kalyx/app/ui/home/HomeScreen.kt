@@ -34,13 +34,17 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.kalyx.app.MainActivity
 import com.kalyx.app.data.local.MediaHelper
 import com.kalyx.app.data.local.PrivacyPrefs
+import com.kalyx.app.data.repository.ChatRepository
 import com.kalyx.app.data.repository.CloudinaryUploader
 import com.kalyx.app.data.repository.StoryRepository
 import com.kalyx.app.ui.components.ActiveCallReturnBar
+import com.kalyx.app.ui.components.ActivityKind
+import com.kalyx.app.ui.components.ActivityNotification
 import com.kalyx.app.ui.components.BentoLiveAudioPill
 import com.kalyx.app.ui.components.BentoTile
 import com.kalyx.app.ui.components.KalyxAvatar
 import com.kalyx.app.ui.components.KalyxEmptyState
+import com.kalyx.app.ui.components.NotificationFeedSheet
 import com.kalyx.app.ui.components.OfflineBanner
 import com.kalyx.app.ui.components.PrivacySettingsSheet
 import com.kalyx.app.ui.components.StoriesBar
@@ -70,12 +74,14 @@ fun HomeScreen(
     val privacyPrefs = remember(context) { PrivacyPrefs(context) }
     val scope = rememberCoroutineScope()
     val uploader = remember { CloudinaryUploader() }
+    val chatRepo = remember { ChatRepository() }
     val storyRepo = remember { StoryRepository() }
     val activeStories by storyRepo.observeActiveStories().collectAsState(initial = emptyList())
     val isOnline by rememberIsOnline()
 
     var currentTab by remember { mutableStateOf(HomeTab.CHATS) }
     var showPrivacySheet by remember { mutableStateOf(false) }
+    var showNotificationsSheet by remember { mutableStateOf(false) }
     var blockScreenshots by remember { mutableStateOf(privacyPrefs.blockScreenshots) }
     var appLockEnabled by remember { mutableStateOf(privacyPrefs.appLockEnabled) }
     var hasPrimaryPin by remember { mutableStateOf(privacyPrefs.hasPrimaryPin) }
@@ -90,6 +96,64 @@ fun HomeScreen(
     val currentUid = state.currentUser?.uid.orEmpty()
     val directItems = remember(state.items) { state.items.filter { !it.conversation.isGroup } }
     val groupItems = remember(state.items) { state.items.filter { it.conversation.isGroup } }
+
+    val notifications = remember(state.items, activeStories, currentUid) {
+        val unreadAlerts = state.items
+            .filter { it.unreadCount > 0L }
+            .map { item ->
+                val isGroup = item.conversation.isGroup
+                val title = if (isGroup) item.conversation.groupName.ifBlank { "Group" } else item.peerName
+                val subtitle = if (isGroup) {
+                    "${item.conversation.participants.size} members · ${item.conversation.lastMessage}"
+                } else {
+                    item.conversation.lastMessage
+                }
+                ActivityNotification(
+                    id = "msg_${item.conversation.id}",
+                    kind = if (isGroup) ActivityKind.GROUP_MESSAGE else ActivityKind.DIRECT_MESSAGE,
+                    title = title,
+                    subtitle = subtitle,
+                    timestamp = item.conversation.updatedAt,
+                    badgeCount = item.unreadCount,
+                    onClick = {
+                        showNotificationsSheet = false
+                        onOpenChat(
+                            item.conversation.id,
+                            item.peerUid,
+                            title,
+                            if (isGroup) "${item.conversation.participants.size} members" else item.peerUsername
+                        )
+                    }
+                )
+            }
+
+        val storyViewAlerts = activeStories
+            .filter { it.authorUid == currentUid && it.viewers.size > 1 }
+            .map { story ->
+                val count = (story.viewers.size - 1).coerceAtLeast(0)
+                ActivityNotification(
+                    id = "story_${story.id}",
+                    kind = ActivityKind.STORY_VIEW,
+                    title = "Story views",
+                    subtitle = "$count ${if (count == 1) "person viewed" else "people viewed"} your story",
+                    timestamp = story.createdAt,
+                    onClick = {
+                        showNotificationsSheet = false
+                        activeStoryGroup = StoryAuthorGroup(
+                            authorUid = currentUid,
+                            authorName = state.currentUser?.displayName.orEmpty().ifBlank { "You" },
+                            authorUsername = state.currentUser?.username.orEmpty(),
+                            authorAvatarUrl = localAvatarUrl,
+                            stories = activeStories.filter { it.authorUid == currentUid }.sortedBy { it.createdAt },
+                            hasUnseen = false
+                        )
+                    }
+                )
+            }
+
+        (unreadAlerts + storyViewAlerts).sortedByDescending { it.timestamp }
+    }
+    val hasUnreadActivity = notifications.any { it.badgeCount > 0L }
 
     val avatarPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -266,6 +330,24 @@ fun HomeScreen(
 
                 if (currentTab != HomeTab.PROFILE) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { showNotificationsSheet = true }) {
+                            Box {
+                                Icon(
+                                    imageVector = Icons.Rounded.NotificationsNone,
+                                    contentDescription = "Activity",
+                                    tint = if (hasUnreadActivity) CyanPulse else TextSecondary
+                                )
+                                if (hasUnreadActivity) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(CyanPulse)
+                                    )
+                                }
+                            }
+                        }
                         IconButton(onClick = onOpenVault) {
                             Icon(
                                 imageVector = Icons.Rounded.Bookmarks,
@@ -454,6 +536,20 @@ fun HomeScreen(
                 }
             }
         }
+    }
+
+    if (showNotificationsSheet) {
+        NotificationFeedSheet(
+            items = notifications,
+            onMarkAllRead = {
+                scope.launch {
+                    state.items
+                        .filter { it.unreadCount > 0L }
+                        .forEach { chatRepo.clearUnread(it.conversation.id, currentUid) }
+                }
+            },
+            onDismiss = { showNotificationsSheet = false }
+        )
     }
 
     activeStoryGroup?.let { group ->
