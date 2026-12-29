@@ -3,6 +3,8 @@ package com.kalyx.app.ui.home
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -11,16 +13,16 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Bookmarks
-import androidx.compose.material.icons.rounded.ChatBubbleOutline
-import androidx.compose.material.icons.rounded.Logout
-import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -44,6 +46,13 @@ import com.kalyx.app.ui.components.rememberIsOnline
 import com.kalyx.app.ui.theme.*
 import kotlinx.coroutines.launch
 
+private enum class HomeTab(val label: String, val icon: ImageVector) {
+    CHATS("Chats", Icons.Rounded.ChatBubbleOutline),
+    SPACES("Spaces", Icons.Rounded.GraphicEq),
+    GROUPS("Groups", Icons.Rounded.Groups),
+    PROFILE("Profile", Icons.Rounded.PersonOutline)
+}
+
 @Composable
 fun HomeScreen(
     onOpenChat: (chatId: String, peerUid: String, peerName: String, peerUsername: String) -> Unit,
@@ -59,6 +68,7 @@ fun HomeScreen(
     val uploader = remember { CloudinaryUploader() }
     val isOnline by rememberIsOnline()
 
+    var currentTab by remember { mutableStateOf(HomeTab.CHATS) }
     var showPrivacySheet by remember { mutableStateOf(false) }
     var blockScreenshots by remember { mutableStateOf(privacyPrefs.blockScreenshots) }
     var appLockEnabled by remember { mutableStateOf(privacyPrefs.appLockEnabled) }
@@ -70,6 +80,8 @@ fun HomeScreen(
     }
 
     val currentUid = state.currentUser?.uid.orEmpty()
+    val directItems = remember(state.items) { state.items.filter { !it.conversation.isGroup } }
+    val groupItems = remember(state.items) { state.items.filter { it.conversation.isGroup } }
 
     val avatarPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -103,13 +115,54 @@ fun HomeScreen(
     Scaffold(
         containerColor = ObsidianBackground,
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = vm::openNewChatDialog,
-                containerColor = ElectricIndigo,
-                contentColor = TextPrimary,
-                shape = CircleShape
-            ) {
-                Icon(Icons.Rounded.Add, contentDescription = "New Channel")
+            if (currentTab == HomeTab.CHATS || currentTab == HomeTab.GROUPS) {
+                FloatingActionButton(
+                    onClick = vm::openNewChatDialog,
+                    containerColor = CyanPulse,
+                    contentColor = ObsidianBackground,
+                    shape = CircleShape
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = if (currentTab == HomeTab.GROUPS) "New Group" else "New Channel"
+                    )
+                }
+            }
+        },
+        bottomBar = {
+            Column {
+                HorizontalDivider(color = HairlineBorder, thickness = 0.5.dp)
+                NavigationBar(
+                    containerColor = SurfaceCarbon,
+                    tonalElevation = 0.dp
+                ) {
+                    HomeTab.entries.forEach { tab ->
+                        val selected = currentTab == tab
+                        NavigationBarItem(
+                            selected = selected,
+                            onClick = { currentTab = tab },
+                            icon = {
+                                Icon(
+                                    imageVector = tab.icon,
+                                    contentDescription = tab.label,
+                                    tint = if (selected) CyanPulse else TextSecondary
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = tab.label,
+                                    style = KalyxTypography.labelSmall.copy(
+                                        color = if (selected) CyanPulse else TextSecondary,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                    )
+                                )
+                            },
+                            colors = NavigationBarItemDefaults.colors(
+                                indicatorColor = CyanPulse.copy(alpha = 0.14f)
+                            )
+                        )
+                    }
+                }
             }
         }
     ) { padding ->
@@ -118,7 +171,7 @@ fun HomeScreen(
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            // Minimal Editorial Header with tappable profile avatar
+            // Minimal Editorial Header
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -156,7 +209,12 @@ fun HomeScreen(
 
                     Column {
                         Text(
-                            text = "KALYX",
+                            text = when (currentTab) {
+                                HomeTab.CHATS -> "KALYX"
+                                HomeTab.SPACES -> "SPACES"
+                                HomeTab.GROUPS -> "GROUPS"
+                                HomeTab.PROFILE -> "PROFILE"
+                            },
                             style = KalyxTypography.headlineSmall.copy(letterSpacing = 2.sp)
                         )
                         Text(
@@ -166,34 +224,28 @@ fun HomeScreen(
                     }
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onOpenVault) {
-                        Icon(
-                            imageVector = Icons.Rounded.Bookmarks,
-                            contentDescription = "Vault",
-                            tint = TextSecondary
-                        )
-                    }
-                    IconButton(onClick = { showPrivacySheet = true }) {
-                        Icon(
-                            imageVector = Icons.Rounded.Shield,
-                            contentDescription = "Privacy & Security",
-                            tint = if (blockScreenshots || appLockEnabled || hasPrimaryPin || hasDecoyPin) CyanPulse else TextSecondary
-                        )
-                    }
-                    IconButton(onClick = { vm.signOut(onSignedOut) }) {
-                        Icon(
-                            imageVector = Icons.Rounded.Logout,
-                            contentDescription = "Sign out",
-                            tint = TextSecondary
-                        )
+                if (currentTab != HomeTab.PROFILE) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = onOpenVault) {
+                            Icon(
+                                imageVector = Icons.Rounded.Bookmarks,
+                                contentDescription = "Vault",
+                                tint = TextSecondary
+                            )
+                        }
+                        IconButton(onClick = { showPrivacySheet = true }) {
+                            Icon(
+                                imageVector = Icons.Rounded.Shield,
+                                contentDescription = "Privacy & Security",
+                                tint = if (blockScreenshots || appLockEnabled || hasPrimaryPin || hasDecoyPin) CyanPulse else TextSecondary
+                            )
+                        }
                     }
                 }
             }
 
             OfflineBanner(visible = !isOnline)
 
-            // Persistent Return-to-Call pill when Live Audio is active
             ActiveCallReturnBar(
                 onReturnToChat = { chatId ->
                     val item = state.items.firstOrNull { it.conversation.id == chatId }
@@ -214,87 +266,130 @@ fun HomeScreen(
                     .fillMaxSize()
                     .padding(horizontal = 16.dp)
             ) {
-                if (state.items.isEmpty()) {
-                    KalyxEmptyState(
-                        icon = Icons.Rounded.ChatBubbleOutline,
-                        title = "Quiet here.",
-                        subtitle = "Tap + to open a private channel by @username.",
-                        actionLabel = "New Channel",
-                        onAction = vm::openNewChatDialog,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(bottom = 80.dp)
-                    )
-                } else {
-                    // Bento Live-Tile Grid: First tile spans full width (featured), rest form a 2-col grid
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(2),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                        contentPadding = PaddingValues(bottom = 96.dp),
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        itemsIndexed(
-                            items = state.items,
-                            key = { _, item -> item.conversation.id },
-                            span = { index, _ ->
-                                GridItemSpan(if (index == 0) 2 else 1)
-                            }
-                        ) { index, item ->
-                            val chatId = item.conversation.id
-                            val isLive = item.liveDraft.active && item.liveDraft.draft.isNotBlank()
-                            var isLiveAudioActive by remember(chatId) { mutableStateOf(false) }
+                when (currentTab) {
+                    HomeTab.CHATS -> {
+                        if (directItems.isEmpty()) {
+                            KalyxEmptyState(
+                                icon = Icons.Rounded.ChatBubbleOutline,
+                                title = "Quiet here.",
+                                subtitle = "Tap + to open a private channel by @username.",
+                                actionLabel = "New Channel",
+                                onAction = vm::openNewChatDialog,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(bottom = 80.dp)
+                            )
+                        } else {
+                            BentoConversationGrid(
+                                items = directItems,
+                                onOpenChat = onOpenChat
+                            )
+                        }
+                    }
 
-                            DisposableEffect(chatId) {
-                                val ref = FirebaseDatabase.getInstance()
-                                    .getReference("live_audio")
-                                    .child(chatId)
-                                    .child("active")
-                                val listener = object : ValueEventListener {
-                                    override fun onDataChange(snapshot: DataSnapshot) {
-                                        isLiveAudioActive = snapshot.getValue(Boolean::class.java) == true
-                                    }
+                    HomeTab.SPACES -> {
+                        KalyxEmptyState(
+                            icon = Icons.Rounded.GraphicEq,
+                            title = "Spaces coming soon.",
+                            subtitle = "Live audio rooms and quiet drop-in sessions are next on the roadmap.",
+                            actionLabel = "Back to Chats",
+                            onAction = { currentTab = HomeTab.CHATS },
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(bottom = 80.dp)
+                        )
+                    }
 
-                                    override fun onCancelled(error: DatabaseError) = Unit
-                                }
-                                ref.addValueEventListener(listener)
-                                onDispose { ref.removeEventListener(listener) }
-                            }
+                    HomeTab.GROUPS -> {
+                        if (groupItems.isEmpty()) {
+                            KalyxEmptyState(
+                                icon = Icons.Rounded.Groups,
+                                title = "No groups yet.",
+                                subtitle = "Create a private group for shared threads, polls, and checklists.",
+                                actionLabel = "New Group",
+                                onAction = vm::openNewChatDialog,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(bottom = 80.dp)
+                            )
+                        } else {
+                            BentoConversationGrid(
+                                items = groupItems,
+                                onOpenChat = onOpenChat
+                            )
+                        }
+                    }
 
-                            Box {
-                                BentoTile(
-                                    displayName = item.peerName,
-                                    username = item.peerUsername,
-                                    preview = if (isLiveAudioActive) {
-                                        "Live Audio active"
-                                    } else if (isLive) {
-                                        item.liveDraft.draft
-                                    } else {
-                                        item.conversation.lastMessage
-                                    },
-                                    timestamp = item.conversation.updatedAt,
-                                    unreadCount = item.unreadCount,
-                                    isOnline = item.isOnline,
-                                    isLiveDraft = isLive || isLiveAudioActive,
-                                    isFeatured = index == 0,
-                                    onClick = {
-                                        onOpenChat(
-                                            chatId,
-                                            item.peerUid,
-                                            item.peerName,
-                                            item.peerUsername
+                    HomeTab.PROFILE -> {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(top = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            // Profile Card
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(BentoTileShape)
+                                    .background(SurfaceCarbon)
+                                    .border(1.dp, HairlineBorder, BentoTileShape)
+                                    .clickable(enabled = !isUploadingAvatar && currentUid.isNotBlank()) {
+                                        avatarPicker.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                         )
                                     }
+                                    .padding(16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                KalyxAvatar(
+                                    displayName = state.currentUser?.displayName.orEmpty().ifBlank { "Kalyx" },
+                                    avatarUrl = localAvatarUrl,
+                                    size = 56.dp,
+                                    borderColor = CyanPulse
                                 )
-
-                                if (isLiveAudioActive) {
-                                    BentoLiveAudioPill(
-                                        modifier = Modifier
-                                            .align(Alignment.TopEnd)
-                                            .padding(10.dp)
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = state.currentUser?.displayName.orEmpty().ifBlank { "Kalyx User" },
+                                        style = KalyxTypography.titleMedium.copy(color = TextPrimary)
+                                    )
+                                    Text(
+                                        text = state.currentUser?.let { "@${it.username}" } ?: "",
+                                        style = KalyxMono.Handle.copy(color = CyanPulse)
+                                    )
+                                    Text(
+                                        text = if (isUploadingAvatar) "Uploading photo..." else "Tap to change avatar",
+                                        style = KalyxTypography.bodySmall.copy(color = TextSecondary)
                                     )
                                 }
                             }
+
+                            ProfileActionRow(
+                                icon = Icons.Rounded.Bookmarks,
+                                title = "Saved Vault",
+                                subtitle = "Bookmarked messages & media",
+                                accent = CyanPulse,
+                                onClick = onOpenVault
+                            )
+                            ProfileActionRow(
+                                icon = Icons.Rounded.Shield,
+                                title = "Privacy & Security",
+                                subtitle = if (appLockEnabled || hasPrimaryPin || hasDecoyPin || blockScreenshots) {
+                                    "Protection active"
+                                } else {
+                                    "Configure PIN, decoy & screenshot lock"
+                                },
+                                accent = if (blockScreenshots || appLockEnabled || hasPrimaryPin || hasDecoyPin) CyanPulse else TextSecondary,
+                                onClick = { showPrivacySheet = true }
+                            )
+                            ProfileActionRow(
+                                icon = Icons.Rounded.Logout,
+                                title = "Sign Out",
+                                subtitle = "Disconnect this device",
+                                accent = ErrorRose,
+                                onClick = { vm.signOut(onSignedOut) }
+                            )
                         }
                     }
                 }
@@ -369,7 +464,7 @@ fun HomeScreen(
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedContainerColor = SurfaceGraphite,
                             unfocusedContainerColor = SurfaceGraphite,
-                            focusedBorderColor = ElectricIndigo,
+                            focusedBorderColor = CyanPulse,
                             unfocusedBorderColor = HairlineBorder,
                             cursorColor = CyanPulse
                         ),
@@ -387,7 +482,10 @@ fun HomeScreen(
                 Button(
                     onClick = { vm.startNewChat(onOpenChat) },
                     enabled = !state.isCreatingChat,
-                    colors = ButtonDefaults.buttonColors(containerColor = ElectricIndigo),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = CyanPulse,
+                        contentColor = ObsidianBackground
+                    ),
                     shape = InputBarShape
                 ) {
                     Text(if (state.isCreatingChat) "Opening..." else "Open")
@@ -398,6 +496,118 @@ fun HomeScreen(
                     Text("Cancel", color = TextSecondary)
                 }
             }
+        )
+    }
+}
+
+@Composable
+private fun BentoConversationGrid(
+    items: List<HomeChatItem>,
+    onOpenChat: (chatId: String, peerUid: String, peerName: String, peerUsername: String) -> Unit
+) {
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(2),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(bottom = 96.dp),
+        modifier = Modifier.fillMaxSize()
+    ) {
+        itemsIndexed(
+            items = items,
+            key = { _, item -> item.conversation.id },
+            span = { index, _ ->
+                GridItemSpan(if (index == 0) 2 else 1)
+            }
+        ) { index, item ->
+            val chatId = item.conversation.id
+            val isGroup = item.conversation.isGroup
+            val title = if (isGroup) item.conversation.groupName.ifBlank { "Group" } else item.peerName
+            val subtitle = if (isGroup) "${item.conversation.participants.size} members" else item.peerUsername
+            val isLive = item.liveDraft.active && item.liveDraft.draft.isNotBlank()
+            var isLiveAudioActive by remember(chatId) { mutableStateOf(false) }
+
+            DisposableEffect(chatId) {
+                val ref = FirebaseDatabase.getInstance()
+                    .getReference("live_audio")
+                    .child(chatId)
+                    .child("active")
+                val listener = object : ValueEventListener {
+                    override fun onDataChange(snapshot: DataSnapshot) {
+                        isLiveAudioActive = snapshot.getValue(Boolean::class.java) == true
+                    }
+
+                    override fun onCancelled(error: DatabaseError) = Unit
+                }
+                ref.addValueEventListener(listener)
+                onDispose { ref.removeEventListener(listener) }
+            }
+
+            Box {
+                BentoTile(
+                    displayName = title,
+                    username = subtitle,
+                    preview = if (isLiveAudioActive) {
+                        "Live Audio active"
+                    } else if (isLive) {
+                        item.liveDraft.draft
+                    } else {
+                        item.conversation.lastMessage
+                    },
+                    timestamp = item.conversation.updatedAt,
+                    unreadCount = item.unreadCount,
+                    isOnline = if (isGroup) false else item.isOnline,
+                    isLiveDraft = isLive || isLiveAudioActive,
+                    isFeatured = index == 0,
+                    onClick = {
+                        onOpenChat(
+                            chatId,
+                            item.peerUid,
+                            title,
+                            subtitle
+                        )
+                    }
+                )
+
+                if (isLiveAudioActive) {
+                    BentoLiveAudioPill(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(10.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProfileActionRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    accent: Color,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(BentoTileShape)
+            .background(SurfaceCarbon)
+            .border(1.dp, HairlineBorder, BentoTileShape)
+            .clickable(onClick = onClick)
+            .padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Icon(imageVector = icon, contentDescription = title, tint = accent)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = title, style = KalyxTypography.titleSmall.copy(color = TextPrimary))
+            Text(text = subtitle, style = KalyxTypography.bodySmall.copy(color = TextSecondary))
+        }
+        Icon(
+            imageVector = Icons.Rounded.ChevronRight,
+            contentDescription = null,
+            tint = TextMuted
         )
     }
 }
