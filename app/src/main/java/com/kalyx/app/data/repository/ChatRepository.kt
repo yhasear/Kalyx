@@ -3,6 +3,7 @@ package com.kalyx.app.data.repository
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
+import com.kalyx.app.data.PushRelay
 import com.kalyx.app.data.model.Conversation
 import com.kalyx.app.data.model.Message
 import com.kalyx.app.data.model.User
@@ -15,6 +16,31 @@ import kotlinx.coroutines.tasks.await
 class ChatRepository(
     private val firestore: FirebaseFirestore = FirebaseFirestore.getInstance()
 ) {
+    private suspend fun notifyPeer(
+        peerUid: String,
+        senderName: String,
+        messagePreview: String,
+        chatId: String
+    ) {
+        runCatching {
+            val fcmToken = firestore.collection("users")
+                .document(peerUid)
+                .get()
+                .await()
+                .getString("fcmToken")
+                .orEmpty()
+
+            if (fcmToken.isNotBlank()) {
+                PushRelay.sendMessagePush(
+                    recipientToken = fcmToken,
+                    senderName = senderName,
+                    messagePreview = messagePreview,
+                    chatId = chatId
+                )
+            }
+        }
+    }
+
     fun observeConversations(currentUid: String): Flow<List<Conversation>> = callbackFlow {
         val registration = firestore.collection("conversations")
             .whereArrayContains("participants", currentUid)
@@ -134,6 +160,7 @@ class ChatRepository(
             )
         )
         batch.commit().await()
+        notifyPeer(peerUid, sender.displayName, preview, chatId)
     }
 
     suspend fun sendPoll(
@@ -150,6 +177,7 @@ class ChatRepository(
         val now = System.currentTimeMillis()
         val chatRef = firestore.collection("conversations").document(chatId)
         val msgRef = chatRef.collection("messages").document()
+        val preview = "Poll: $cleanQuestion"
 
         val message = Message(
             id = msgRef.id,
@@ -167,13 +195,14 @@ class ChatRepository(
         batch.update(
             chatRef,
             mapOf(
-                "lastMessage" to "Poll: $cleanQuestion",
+                "lastMessage" to preview,
                 "lastSenderId" to sender.uid,
                 "updatedAt" to now,
                 "unreadCount.$peerUid" to FieldValue.increment(1)
             )
         )
         batch.commit().await()
+        notifyPeer(peerUid, sender.displayName, preview, chatId)
     }
 
     suspend fun votePoll(
@@ -206,6 +235,7 @@ class ChatRepository(
         val now = System.currentTimeMillis()
         val chatRef = firestore.collection("conversations").document(chatId)
         val msgRef = chatRef.collection("messages").document()
+        val preview = "Checklist: $cleanTitle"
 
         val message = Message(
             id = msgRef.id,
@@ -223,13 +253,14 @@ class ChatRepository(
         batch.update(
             chatRef,
             mapOf(
-                "lastMessage" to "Checklist: $cleanTitle",
+                "lastMessage" to preview,
                 "lastSenderId" to sender.uid,
                 "updatedAt" to now,
                 "unreadCount.$peerUid" to FieldValue.increment(1)
             )
         )
         batch.commit().await()
+        notifyPeer(peerUid, sender.displayName, preview, chatId)
     }
 
     suspend fun sendVoiceNote(
@@ -272,6 +303,7 @@ class ChatRepository(
             )
         )
         batch.commit().await()
+        notifyPeer(peerUid, sender.displayName, "Voice note", chatId)
     }
 
     suspend fun sendImage(
@@ -315,6 +347,7 @@ class ChatRepository(
             )
         )
         batch.commit().await()
+        notifyPeer(peerUid, sender.displayName, preview, chatId)
     }
 
     suspend fun toggleChecklistItem(
