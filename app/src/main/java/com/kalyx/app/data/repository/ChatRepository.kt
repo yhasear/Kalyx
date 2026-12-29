@@ -16,27 +16,38 @@ import kotlinx.coroutines.tasks.await
 class ChatRepository(
     private val firestore: FirebaseFirestore = FirebaseFirestore.getInstance()
 ) {
-    private suspend fun notifyPeer(
-        peerUid: String,
+    private suspend fun resolveRecipients(chatId: String, senderUid: String, peerUid: String): List<String> {
+        if (peerUid.isNotBlank()) return listOf(peerUid)
+        return runCatching {
+            val doc = firestore.collection("conversations").document(chatId).get().await()
+            val participants = doc.get("participants") as? List<*> ?: emptyList<Any>()
+            participants.filterIsInstance<String>().filter { it != senderUid }
+        }.getOrDefault(emptyList())
+    }
+
+    private suspend fun notifyRecipients(
+        recipientUids: List<String>,
         senderName: String,
         messagePreview: String,
         chatId: String
     ) {
-        runCatching {
-            val fcmToken = firestore.collection("users")
-                .document(peerUid)
-                .get()
-                .await()
-                .getString("fcmToken")
-                .orEmpty()
+        recipientUids.forEach { uid ->
+            runCatching {
+                val fcmToken = firestore.collection("users")
+                    .document(uid)
+                    .get()
+                    .await()
+                    .getString("fcmToken")
+                    .orEmpty()
 
-            if (fcmToken.isNotBlank()) {
-                PushRelay.sendMessagePush(
-                    recipientToken = fcmToken,
-                    senderName = senderName,
-                    messagePreview = messagePreview,
-                    chatId = chatId
-                )
+                if (fcmToken.isNotBlank()) {
+                    PushRelay.sendMessagePush(
+                        recipientToken = fcmToken,
+                        senderName = senderName,
+                        messagePreview = messagePreview,
+                        chatId = chatId
+                    )
+                }
             }
         }
     }
@@ -99,6 +110,57 @@ class ChatRepository(
         chatId
     }
 
+    suspend fun createGroup(
+        currentUser: User,
+        groupName: String,
+        rawHandles: String
+    ): Result<String> = runCatching {
+        val cleanName = groupName.trim()
+        require(cleanName.isNotBlank()) { "Enter a group name." }
+
+        val handles = rawHandles
+            .split(",", " ", "\n")
+            .map { it.trim().lowercase().removePrefix("@") }
+            .filter { it.isNotBlank() && it != currentUser.username }
+            .distinct()
+
+        require(handles.isNotEmpty()) { "Add at least one @username." }
+
+        val participantNames = mutableMapOf(currentUser.uid to currentUser.displayName)
+        val participantUsernames = mutableMapOf(currentUser.uid to currentUser.username)
+        val participantUids = mutableListOf(currentUser.uid)
+
+        for (handle in handles) {
+            val doc = firestore.collection("usernames").document(handle).get().await()
+            val uid = doc.getString("uid") ?: error("@$handle not found.")
+            if (uid !in participantUids) {
+                val user = getUser(uid) ?: error("Could not load @$handle.")
+                participantUids.add(uid)
+                participantNames[uid] = user.displayName
+                participantUsernames[uid] = user.username
+            }
+        }
+
+        require(participantUids.size >= 2) { "Add at least one valid member." }
+
+        val chatRef = firestore.collection("conversations").document()
+        val conversation = Conversation(
+            id = chatRef.id,
+            participants = participantUids,
+            participantNames = participantNames,
+            participantUsernames = participantUsernames,
+            lastMessage = "${currentUser.displayName} created the group",
+            lastSenderId = currentUser.uid,
+            updatedAt = System.currentTimeMillis(),
+            unreadCount = participantUids.associateWith { 0L },
+            isGroup = true,
+            groupName = cleanName,
+            admins = listOf(currentUser.uid)
+        )
+        chatRef.set(conversation).await()
+        chatRef.id
+    }
+
     fun observeMessages(chatId: String): Flow<List<Message>> = callbackFlow {
         val registration = firestore.collection("conversations")
             .document(chatId)
@@ -130,6 +192,7 @@ class ChatRepository(
         val expiresAt = disappearDurationMs?.let { now + it }
         val chatRef = firestore.collection("conversations").document(chatId)
         val msgRef = chatRef.collection("messages").document()
+        val recipients = resolveRecipients(chatId, sender.uid, peerUid)
 
         val message = Message(
             id = msgRef.id,
@@ -147,20 +210,18 @@ class ChatRepository(
         )
 
         val preview = if (parentThreadId != null) "↳ $trimmed" else trimmed
+        val updates = mutableMapOf<String, Any>(
+            "lastMessage" to preview,
+            "lastSenderId" to sender.uid,
+            "updatedAt" to now
+        )
+        recipients.forEach { uid -> updates["unreadCount.$uid"] = FieldValue.increment(1) }
 
         val batch = firestore.batch()
         batch.set(msgRef, message)
-        batch.update(
-            chatRef,
-            mapOf(
-                "lastMessage" to preview,
-                "lastSenderId" to sender.uid,
-                "updatedAt" to now,
-                "unreadCount.$peerUid" to FieldValue.increment(1)
-            )
-        )
+        batch.update(chatRef, updates)
         batch.commit().await()
-        notifyPeer(peerUid, sender.displayName, preview, chatId)
+        notifyRecipients(recipients, sender.displayName, preview, chatId)
     }
 
     suspend fun sendPoll(
@@ -178,6 +239,7 @@ class ChatRepository(
         val chatRef = firestore.collection("conversations").document(chatId)
         val msgRef = chatRef.collection("messages").document()
         val preview = "Poll: $cleanQuestion"
+        val recipients = resolveRecipients(chatId, sender.uid, peerUid)
 
         val message = Message(
             id = msgRef.id,
@@ -190,19 +252,18 @@ class ChatRepository(
             readBy = listOf(sender.uid)
         )
 
+        val updates = mutableMapOf<String, Any>(
+            "lastMessage" to preview,
+            "lastSenderId" to sender.uid,
+            "updatedAt" to now
+        )
+        recipients.forEach { uid -> updates["unreadCount.$uid"] = FieldValue.increment(1) }
+
         val batch = firestore.batch()
         batch.set(msgRef, message)
-        batch.update(
-            chatRef,
-            mapOf(
-                "lastMessage" to preview,
-                "lastSenderId" to sender.uid,
-                "updatedAt" to now,
-                "unreadCount.$peerUid" to FieldValue.increment(1)
-            )
-        )
+        batch.update(chatRef, updates)
         batch.commit().await()
-        notifyPeer(peerUid, sender.displayName, preview, chatId)
+        notifyRecipients(recipients, sender.displayName, preview, chatId)
     }
 
     suspend fun votePoll(
@@ -236,6 +297,7 @@ class ChatRepository(
         val chatRef = firestore.collection("conversations").document(chatId)
         val msgRef = chatRef.collection("messages").document()
         val preview = "Checklist: $cleanTitle"
+        val recipients = resolveRecipients(chatId, sender.uid, peerUid)
 
         val message = Message(
             id = msgRef.id,
@@ -248,19 +310,18 @@ class ChatRepository(
             readBy = listOf(sender.uid)
         )
 
+        val updates = mutableMapOf<String, Any>(
+            "lastMessage" to preview,
+            "lastSenderId" to sender.uid,
+            "updatedAt" to now
+        )
+        recipients.forEach { uid -> updates["unreadCount.$uid"] = FieldValue.increment(1) }
+
         val batch = firestore.batch()
         batch.set(msgRef, message)
-        batch.update(
-            chatRef,
-            mapOf(
-                "lastMessage" to preview,
-                "lastSenderId" to sender.uid,
-                "updatedAt" to now,
-                "unreadCount.$peerUid" to FieldValue.increment(1)
-            )
-        )
+        batch.update(chatRef, updates)
         batch.commit().await()
-        notifyPeer(peerUid, sender.displayName, preview, chatId)
+        notifyRecipients(recipients, sender.displayName, preview, chatId)
     }
 
     suspend fun sendVoiceNote(
@@ -276,6 +337,7 @@ class ChatRepository(
         val expiresAt = disappearDurationMs?.let { now + it }
         val chatRef = firestore.collection("conversations").document(chatId)
         val msgRef = chatRef.collection("messages").document()
+        val recipients = resolveRecipients(chatId, sender.uid, peerUid)
 
         val message = Message(
             id = msgRef.id,
@@ -291,19 +353,18 @@ class ChatRepository(
             waveform = waveform
         )
 
+        val updates = mutableMapOf<String, Any>(
+            "lastMessage" to "Voice note",
+            "lastSenderId" to sender.uid,
+            "updatedAt" to now
+        )
+        recipients.forEach { uid -> updates["unreadCount.$uid"] = FieldValue.increment(1) }
+
         val batch = firestore.batch()
         batch.set(msgRef, message)
-        batch.update(
-            chatRef,
-            mapOf(
-                "lastMessage" to "Voice note",
-                "lastSenderId" to sender.uid,
-                "updatedAt" to now,
-                "unreadCount.$peerUid" to FieldValue.increment(1)
-            )
-        )
+        batch.update(chatRef, updates)
         batch.commit().await()
-        notifyPeer(peerUid, sender.displayName, "Voice note", chatId)
+        notifyRecipients(recipients, sender.displayName, "Voice note", chatId)
     }
 
     suspend fun sendImage(
@@ -319,8 +380,8 @@ class ChatRepository(
         val expiresAt = disappearDurationMs?.let { now + it }
         val chatRef = firestore.collection("conversations").document(chatId)
         val msgRef = chatRef.collection("messages").document()
-
         val preview = cleanCaption?.let { "Photo: $it" } ?: "Photo"
+        val recipients = resolveRecipients(chatId, sender.uid, peerUid)
 
         val message = Message(
             id = msgRef.id,
@@ -335,19 +396,18 @@ class ChatRepository(
             imageCaption = cleanCaption
         )
 
+        val updates = mutableMapOf<String, Any>(
+            "lastMessage" to preview,
+            "lastSenderId" to sender.uid,
+            "updatedAt" to now
+        )
+        recipients.forEach { uid -> updates["unreadCount.$uid"] = FieldValue.increment(1) }
+
         val batch = firestore.batch()
         batch.set(msgRef, message)
-        batch.update(
-            chatRef,
-            mapOf(
-                "lastMessage" to preview,
-                "lastSenderId" to sender.uid,
-                "updatedAt" to now,
-                "unreadCount.$peerUid" to FieldValue.increment(1)
-            )
-        )
+        batch.update(chatRef, updates)
         batch.commit().await()
-        notifyPeer(peerUid, sender.displayName, preview, chatId)
+        notifyRecipients(recipients, sender.displayName, preview, chatId)
     }
 
     suspend fun toggleChecklistItem(
